@@ -901,7 +901,7 @@ function createApp(options = {}) {
         rolesRoutes(db, app);
 
         if (config.imap.acl && config.imap.acl.enabled) {
-            aclRoutes(db, app);
+            aclRoutes(db, app, notifier, loggelf);
             domaingroupsRoutes(db, app);
         }
     });
