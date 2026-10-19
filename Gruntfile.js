@@ -52,6 +52,7 @@ module.exports = function (grunt) {
         'test/autoreply-interval-test.js',
         'test/imap-notifier-apn-test.js',
         'test/xapplepushservice-validation-test.js',
+        'test/acl-rights-test.js',
         'test/certs-test.js',
         'test/checkrangequery-test.js',
         'test/create-decipher-test.js',
