@@ -77,7 +77,6 @@ describe('Maildropper', function () {
 
     describe('forwarding spam checks', function () {
         const originalHandler = plugins.handler;
-        const originalCheckForwardSpam = plugins.checkForwardSpam;
         const raw = Buffer.from('From: sender@example.com\r\nTo: inbox@example.com\r\n\r\nPlaintext body\r\n');
         const options = {
             reason: 'forward',
@@ -116,39 +115,41 @@ describe('Maildropper', function () {
 
         afterEach(() => {
             plugins.handler = originalHandler;
-            plugins.checkForwardSpam = originalCheckForwardSpam;
         });
 
-        const queueMessage = () =>
+        const queueMessage = (mailOptions = options) =>
             new Promise((resolve, reject) => {
-                const message = maildropper.push(options, (err, envelope) => (err ? reject(err) : resolve(envelope)));
+                const message = maildropper.push(mailOptions, (err, envelope) => (err ? reject(err) : resolve(envelope)));
                 message.end(raw);
             });
 
-        it('queues forwards without requiring a verdict when scanning is disabled', async () => {
-            plugins.checkForwardSpam = false;
+        it('queues forwards when the plugin handler is uninitialized', async () => {
             const envelope = await queueMessage();
 
-            expect(envelope.to).to.deep.equal(['inbox@example.com']);
+            expect(envelope.to).to.deep.equal(['forwarded@example.net']);
             expect(envelope.spam).to.equal(undefined);
             expect(queued.map(entry => entry.recipient)).to.deep.equal(['forwarded@example.net']);
         });
 
-        for (const { enabled, interfaces, scans } of [
-            { enabled: false, interfaces: ['forwarder'], scans: false },
-            { enabled: 'receiver', interfaces: ['maildrop'], scans: false },
-            { enabled: 'sender', interfaces: ['forwarder'], scans: false },
-            { enabled: 'receiver', interfaces: ['forwarder'], scans: true },
-            { enabled: true, interfaces: ['*'], scans: true }
-        ]) {
-            it(`sets forwarding analysis to ${scans} when Rspamd is ${enabled} for ${interfaces.join(', ')}`, () => {
-                plugins.init({ context: 'receiver', config: { plugins: { conf: { 'core/rspamd': { enabled, interfaces } } } } });
-                expect(plugins.checkForwardSpam).to.equal(scans);
+        it('queues autoreplies without invoking analyzers', async () => {
+            plugins.handler = {
+                ...originalHandler,
+                runAnalyzerHooks() {
+                    throw new Error('Autoreplies must bypass the analyzer');
+                }
+            };
+
+            await queueMessage({
+                reason: 'autoreply',
+                interface: 'autoreplies',
+                from: 'inbox@example.com',
+                to: ['sender@example.com']
             });
-        }
+
+            expect(queued.map(entry => entry.recipient)).to.deep.equal(['sender@example.com']);
+        });
 
         it('runs the analyzer with the forwarding destination and queues when there is no verdict', async () => {
-            plugins.checkForwardSpam = true;
             plugins.handler = {
                 ...originalHandler,
                 runAnalyzerHooks(envelope, source, output) {
@@ -163,7 +164,6 @@ describe('Maildropper', function () {
             expect(envelope.spam).to.equal(undefined);
             expect(queued.map(entry => entry.recipient)).to.deep.equal(['forwarded@example.net']);
         });
-
     });
 
     describe('updateQueueTime', function () {
