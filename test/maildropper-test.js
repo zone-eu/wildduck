@@ -5,6 +5,8 @@
 const chai = require('chai');
 const Maildropper = require('../lib/maildropper');
 const consts = require('../lib/consts');
+const plugins = require('../lib/plugins');
+const { Readable } = require('stream');
 
 const expect = chai.expect;
 
@@ -73,6 +75,138 @@ describe('Maildropper', function () {
     });
 
     const submittedQueueFile = headers => queueFileFor({ userId: 'user-id', reason: 'submit', headers });
+
+    describe('forwarding spam checks', function () {
+        const originalHandler = plugins.handler;
+        const originalCheckForwardSpam = plugins.checkForwardSpam;
+        const plaintext = Buffer.from('From: sender@example.com\r\nTo: inbox@example.com\r\n\r\nPlaintext body\r\n');
+        const options = {
+            reason: 'forward',
+            interface: 'forwarder',
+            from: 'sender@example.com',
+            to: ['inbox@example.com'],
+            targets: [{ type: 'mail', value: 'forwarded@example.net' }]
+        };
+        let maildropper;
+        let queued;
+        let removed;
+        let scanned;
+        let stored;
+
+        beforeEach(() => {
+            queued = [];
+            removed = [];
+            scanned = [];
+            stored = [];
+            maildropper = new Maildropper({
+                db: {
+                    senderDb: {
+                        collection: () => ({
+                            insertMany(entries, options, callback) {
+                                queued.push(...entries);
+                                callback(null);
+                            }
+                        })
+                    }
+                },
+                gridstore: {}
+            });
+            maildropper.store = (id, stream, callback) => {
+                stream.on('data', chunk => stored.push(chunk));
+                stream.once('end', callback);
+                stream.once('error', callback);
+            };
+            maildropper.setMeta = (id, data, callback) => callback(null);
+            maildropper.removeMessage = (id, callback) => {
+                removed.push(id);
+                callback(null);
+            };
+        });
+
+        afterEach(() => {
+            plugins.handler = originalHandler;
+            plugins.checkForwardSpam = originalCheckForwardSpam;
+        });
+
+        const queueMessage = (options, raw) =>
+            new Promise((resolve, reject) => {
+                const message = maildropper.push(options, (err, envelope) => (err ? reject(err) : resolve(envelope)));
+                message.end(raw);
+            });
+
+        const setVerdict = verdict => {
+            plugins.checkForwardSpam = true;
+            plugins.handler = { ...originalHandler };
+            plugins.handler.runAnalyzerHooks = (envelope, source, output) => {
+                scanned.push(envelope.to);
+                source.on('data', chunk => scanned.push(chunk.toString()));
+                source.once('end', () => {
+                    if (verdict) {
+                        envelope.spam = { default: verdict };
+                    }
+                });
+                source.pipe(output);
+            };
+        };
+
+        it('queues forwards without requiring a verdict when scanning is disabled', async () => {
+            plugins.checkForwardSpam = false;
+            const envelope = await queueMessage(options, plaintext);
+
+            expect(envelope.to).to.deep.equal(['inbox@example.com']);
+            expect(envelope.spam).to.equal(undefined);
+            expect(queued.map(entry => entry.recipient)).to.deep.equal(['forwarded@example.net']);
+        });
+
+        for (const { enabled, interfaces, required } of [
+            { enabled: false, interfaces: ['forwarder'], required: false },
+            { enabled: 'receiver', interfaces: ['maildrop'], required: false },
+            { enabled: 'sender', interfaces: ['forwarder'], required: false },
+            { enabled: 'receiver', interfaces: ['forwarder'], required: true },
+            { enabled: true, interfaces: ['*'], required: true }
+        ]) {
+            it(`sets the verdict requirement to ${required} when Rspamd is ${enabled} for ${interfaces.join(', ')}`, () => {
+                plugins.init({ context: 'receiver', config: { plugins: { conf: { 'core/rspamd': { enabled, interfaces } } } } });
+                expect(plugins.checkForwardSpam).to.equal(required);
+            });
+        }
+
+        it('scans forwards with the actual destination before queueing', async () => {
+            setVerdict({ score: 0, action: 'no action' });
+            const envelope = await queueMessage(options, plaintext);
+
+            expect(scanned[0]).to.deep.equal(['forwarded@example.net']);
+            expect(scanned.slice(1).join('')).to.equal(plaintext.toString());
+            expect(envelope.spam.default.action).to.equal('no action');
+            expect(queued.map(entry => entry.recipient)).to.deep.equal(['forwarded@example.net']);
+        });
+
+        it('scans plaintext when the forwarded copy is encrypted', async () => {
+            setVerdict({ score: 0, action: 'no action' });
+            const ciphertext = Buffer.from('From: sender@example.com\r\nTo: inbox@example.com\r\n\r\nEncrypted body\r\n');
+
+            await queueMessage({ ...options, forwardScanSource: Readable.from([plaintext]) }, ciphertext);
+
+            expect(scanned.slice(1).join('')).to.equal(plaintext.toString());
+            expect(Buffer.concat(stored).toString()).to.include('Encrypted body');
+            expect(queued).to.have.length(1);
+        });
+
+        for (const { label, verdict, code } of [
+            { label: 'a spam rejection', verdict: { score: 15, action: 'reject', is_skipped: true }, code: 'ForwardSpamRejected' },
+            { label: 'a skipped scan', verdict: { score: 0, action: 'no action', is_skipped: true }, code: 'ForwardSpamCheckUnavailable' },
+            { label: 'a missing verdict', verdict: null, code: 'ForwardSpamCheckUnavailable' }
+        ]) {
+            it(`does not queue a forward after ${label}`, async () => {
+                setVerdict(verdict);
+                const error = await queueMessage({ ...options, id: 'forward' }, plaintext).catch(err => err);
+
+                expect(error).to.have.property('code', code);
+                expect(queued).to.be.empty;
+                expect(removed).to.deep.equal(['forward']);
+            });
+        }
+    });
 
     describe('updateQueueTime', function () {
         it('updates all unlocked entries with the requested delivery time', async function () {

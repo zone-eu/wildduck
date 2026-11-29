@@ -1,6 +1,7 @@
 ["core/rspamd"]
     enabled = false # use `true` or `["receiver"]` to enable
     url = "http://maildev.zone.wtf:11333/check"
+    # Add "forwarder" to scan server-side forwards, or use just "forwarder" to scan those only.
     interfaces = ["maildrop"]
     ignoreOrigins = []
     maxSize = 5242880

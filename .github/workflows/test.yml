@@ -26,6 +26,10 @@ jobs:
                     --health-retries 5
                 ports:
                     - 6379:6379
+            rspamd:
+                image: rspamd/rspamd
+                ports:
+                    - 11333:11333
         steps:
             - uses: actions/checkout@v6
 
@@ -53,8 +57,13 @@ jobs:
             - run: which mongosh
             - run: which mpop
             - run: npm install
+            - name: Wait for Rspamd
+              run: curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:11333/ping
             - name: Run tests
               run: npm run runtest
               env:
+                  APPCONF_plugins_conf_core/rspamd_enabled: "true"
+                  APPCONF_plugins_conf_core/rspamd_url: http://127.0.0.1:11333/check
+                  APPCONF_plugins_conf_core/rspamd_interfaces: forwarder
                   APPCONF_dbs_redis: redis://127.0.0.1:6379/1
                   APPCONF_dbs_mongodb: 'mongodb://127.0.0.1:27017/wildduck-test?authSource=admin'
