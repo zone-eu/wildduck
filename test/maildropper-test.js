@@ -81,6 +81,7 @@ describe('Maildropper', function () {
         const options = {
             reason: 'forward',
             interface: 'forwarder',
+            runPlugins: true,
             from: 'sender@example.com',
             to: ['inbox@example.com'],
             targets: [{ type: 'mail', value: 'forwarded@example.net' }]
