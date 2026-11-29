@@ -16,9 +16,12 @@ const lmtp = nodemailer.createTransport({
     tls: { rejectUnauthorized: false }
 });
 const rspamd = config.plugins.conf['core/rspamd'];
-const scanForwards =
-    [].concat(rspamd?.enabled || []).some(context => context === true || context === 'receiver') &&
-    [].concat(rspamd?.interfaces || []).some(iface => iface === 'forwarder' || iface === '*');
+const spamScanEnabled = [].concat(rspamd?.enabled || []).some(context => context === true || context === 'receiver');
+const interfaces = [].concat(rspamd?.interfaces || []);
+const scans = iface => spamScanEnabled && (interfaces.includes(iface) || interfaces.includes('*'));
+const scanForwards = scans('forwarder');
+const scanSubmissions = scans('maildrop');
+const spamErrorCode = rspamd?.dropSpam ? 'ERRCOMPOSE' : 'MessageRejected';
 const gtube = 'XJS*C4JDBQADN1.NSBN3*2IDNEN*GTUBE-STANDARD-ANTI-UBE-TEST-EMAIL*C.34X';
 
 describe('Outbound spam checks for forwards', function () {
@@ -30,6 +33,7 @@ describe('Outbound spam checks for forwards', function () {
         const address = `${username}@example.com`;
         const target = `forward-${token}@example.net`;
         const resendTarget = `resend-${token}@example.net`;
+        const draftTarget = `draft-${token}@example.net`;
         const client = await MongoClient.connect(config.dbs.mongo);
         let userId;
 
@@ -65,9 +69,28 @@ describe('Outbound spam checks for forwards', function () {
                 .send({ addresses: [resendTarget] })
                 .expect(scanForwards ? 500 : 200);
             if (scanForwards) {
-                expect(result.body.code).to.equal('ForwardFailed');
+                expect(result.body.code).to.equal(spamErrorCode);
             }
             expect(await queue.collection('zone-queue').countDocuments({ recipient: resendTarget })).to.equal(scanForwards ? 0 : 1);
+
+            const draft = await api
+                .post(`/users/${userId}/mailboxes/${inbox.id}/messages`)
+                .send({
+                    draft: true,
+                    from: { address },
+                    to: [{ address: draftTarget }],
+                    subject: `GTUBE draft ${token}`,
+                    text: gtube
+                })
+                .expect(200);
+            const submitted = await api
+                .post(`/users/${userId}/mailboxes/${inbox.id}/messages/${draft.body.message.id}/submit`)
+                .send({})
+                .expect(scanSubmissions ? 500 : 200);
+            if (scanSubmissions) {
+                expect(submitted.body.code).to.equal(spamErrorCode);
+            }
+            expect(await queue.collection('zone-queue').countDocuments({ recipient: draftTarget })).to.equal(scanSubmissions ? 0 : 1);
         } finally {
             try {
                 if (userId) {

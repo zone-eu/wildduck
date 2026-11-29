@@ -64,6 +64,6 @@ jobs:
               env:
                   APPCONF_plugins_conf_core/rspamd_enabled: "true"
                   APPCONF_plugins_conf_core/rspamd_url: http://127.0.0.1:11333/check
-                  APPCONF_plugins_conf_core/rspamd_interfaces: forwarder
+                  APPCONF_plugins_conf_core/rspamd_interfaces: maildrop,forwarder
                   APPCONF_dbs_redis: redis://127.0.0.1:6379/1
                   APPCONF_dbs_mongodb: 'mongodb://127.0.0.1:27017/wildduck-test?authSource=admin'

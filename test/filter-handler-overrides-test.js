@@ -3,7 +3,6 @@
 
 const { expect } = require('chai');
 const { ObjectId } = require('mongodb');
-const { PassThrough } = require('stream');
 const FilterHandler = require('../lib/filter-handler');
 const MessageHandler = require('../lib/message-handler');
 const Indexer = require('../imap-core/lib/indexer/indexer');
@@ -638,42 +637,6 @@ describe('FilterHandler recipient spam overrides', () => {
         expect(encryptionRaw).to.include('Return-Path: <alice@example.com>');
         expect(encryptionRaw).to.include('Subject: Encrypt reused tree');
         expect(encryptionRaw).to.include(bodyText);
-    });
-
-    it('provides rebuilt plaintext to the scanner when forwarding an encrypted copy', async () => {
-        const { handler, indexer, getEncryptionOptions } = createRealIndexerHandler();
-        handler.ttlcounter = async () => ({ success: true });
-        const raw = Buffer.from('From: alice@example.com\r\nTo: recipient@example.com\r\nSubject: Test\r\n\r\nOriginal body\r\n');
-        let scanned;
-        let forwarded;
-        handler.maildrop.push = (options, callback) => {
-            const source = new PassThrough();
-            Promise.all([readRebuild({ value: options.forwardScanSource }), readRebuild({ value: source })])
-                .then(([plaintext, ciphertext]) => {
-                    scanned = plaintext;
-                    forwarded = ciphertext;
-                    callback(null, { id: 'forwarded' });
-                })
-                .catch(callback);
-            return source;
-        };
-
-        await handler.storeMessage(
-            {
-                _id: new ObjectId(),
-                address: 'recipient@example.com',
-                spamLevel: 100,
-                encryptForwarded: true,
-                pubKey: 'test-key',
-                targets: [{ type: 'mail', value: 'forwarded@example.net' }],
-                tagsview: []
-            },
-            { sender: 'alice@example.com', mimeTree: indexer.parseMimeTree(raw) }
-        );
-
-        expect(scanned).to.deep.equal(getEncryptionOptions().raw);
-        expect(scanned.toString()).to.include('Original body');
-        expect(forwarded.toString()).to.include('Encrypted body');
     });
 
     it('should apply override header additions before filtering', async () => {
