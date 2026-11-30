@@ -330,6 +330,50 @@ describe('FilterHandler recipient spam overrides', () => {
 
     const getSpamResult = result => result.response.filterResults.find(entry => 'spam' in entry);
 
+    describe('forwardSkip', () => {
+        const cases = [
+            { description: 'skips a forward at the threshold', spamLevel: 100, spamScore: 10, forwardSkip: 10, shouldForward: false },
+            { description: 'queues a forward below the threshold', spamLevel: 100, spamScore: 9, forwardSkip: 10, shouldForward: true },
+            { description: 'queues a forward when the scan did not return a score', spamLevel: 100, spamScore: false, forwardSkip: 10, shouldForward: true },
+            { description: 'queues a forward when the threshold is disabled', spamLevel: 100, spamScore: 10, forwardSkip: 0, shouldForward: true },
+            { description: 'uses the existing policy for other spam levels', spamLevel: 90, spamScore: 10, forwardSkip: 10, shouldForward: true }
+        ];
+
+        for (const { description, spamLevel, spamScore, forwardSkip, shouldForward } of cases) {
+            it(description + ' and still delivers to the inbox', async () => {
+                const { handler, getAddOptions } = createHandler();
+                const queued = [];
+                handler.ttlcounter = async () => ({ success: true });
+                handler.maildrop.push = (mail, callback) => {
+                    queued.push(mail);
+                    callback(null, { id: 'forward-id' });
+                    return false;
+                };
+
+                await handler.storeMessage(
+                    {
+                        _id: new ObjectId(),
+                        address: 'recipient@example.com',
+                        spamLevel,
+                        targets: [{ type: 'mail', value: 'forward@example.net' }]
+                    },
+                    {
+                        sender: 'alice@example.com',
+                        raw: Buffer.from('Subject: Forwarding test\r\n\r\nHello world\r\n'),
+                        forwardSkip,
+                        meta: { spamScore }
+                    }
+                );
+
+                expect(getAddOptions().path).to.equal('INBOX');
+                expect(queued).to.have.length(shouldForward ? 1 : 0);
+                for (const mail of queued) {
+                    expect(mail.runPlugins).to.equal(undefined);
+                }
+            });
+        }
+    });
+
     it('should force ham to INBOX even when spamLevel would mark the message as spam', async () => {
         const { addOptions, result } = await runCase({
             overrideFlags: ['ham'],
