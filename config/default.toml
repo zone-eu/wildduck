@@ -132,6 +132,11 @@ user = "elastic"
 pass = "supersecret"
 index = "wildduck"
 
+[elasticsearch.tls]
+# Set to false to accept self-signed or otherwise untrusted certificates
+# when connecting to ElasticSearch/OpenSearch over https
+rejectUnauthorized = true
+
 [elasticsearch.indexer]
 # idexing worker
 enabled = false
