@@ -3,6 +3,7 @@
 
 const { expect } = require('chai');
 const { ObjectId } = require('mongodb');
+const config = require('@zone-eu/wild-config');
 const FilterHandler = require('../lib/filter-handler');
 const MessageHandler = require('../lib/message-handler');
 const Indexer = require('../imap-core/lib/indexer/indexer');
@@ -339,18 +340,32 @@ describe('FilterHandler recipient spam overrides', () => {
     const getSpamResult = result => result.response.filterResults.find(entry => 'spam' in entry);
 
     describe('forwarding spam checks', () => {
+        const originalRspamdConfig = config.rspamd;
+        afterEach(() => {
+            config.rspamd = originalRspamdConfig;
+        });
+
         const cases = [
             { description: 'skips forwarding at the Rspamd threshold', spamScore: 10, reason: 'forwardSkip' },
             { description: 'forwards below the Rspamd threshold', spamScore: 9 },
             { description: 'forwards without an Rspamd score', spamScore: false },
             { description: 'forwards when the threshold is disabled', spamScore: 10, forwardSkip: 0 },
+            { description: 'forwards at the threshold when the setting is disabled', spamScore: 10, forwardSkipEnabled: false },
+            {
+                description: 'still skips forwarding for a spam filter when the setting is disabled',
+                spamScore: 10,
+                forwardSkipEnabled: false,
+                filterSpam: true,
+                reason: 'filter'
+            },
             { description: 'keeps the existing policy at other spam levels', spamScore: 10, spamLevel: 90 },
             { description: 'logs a spam filter skip with a zero score', spamScore: 0, filterSpam: true, reason: 'filter' },
             { description: 'logs the filter as the reason when both checks apply', spamScore: 10, filterSpam: true, reason: 'filter' }
         ];
 
-        for (const { description, spamScore, spamLevel = 100, forwardSkip = 10, filterSpam = false, reason } of cases) {
+        for (const { description, spamScore, spamLevel = 100, forwardSkip = 10, forwardSkipEnabled, filterSpam = false, reason } of cases) {
             it(description, async () => {
+                config.rspamd = { forwardSkipEnabled };
                 const filters = filterSpam
                     ? [{ _id: new ObjectId(), query: { headers: { from: 'alice@example.com' } }, action: { spam: true } }]
                     : [];
