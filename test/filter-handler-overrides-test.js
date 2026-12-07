@@ -182,7 +182,7 @@ describe('FilterHandler recipient spam overrides', () => {
                 .on('error', reject);
         });
 
-    const createRealIndexerHandler = () => {
+    const createRealIndexerHandler = ({ filters = [] } = {}) => {
         let addOptions;
         let encryptionOptions;
         const indexer = new Indexer();
@@ -252,7 +252,7 @@ describe('FilterHandler recipient spam overrides', () => {
                                             sort() {
                                                 return {
                                                     async toArray() {
-                                                        return [];
+                                                        return filters;
                                                     }
                                                 };
                                             }
@@ -337,6 +337,58 @@ describe('FilterHandler recipient spam overrides', () => {
     };
 
     const getSpamResult = result => result.response.filterResults.find(entry => 'spam' in entry);
+
+    describe('forwarding spam checks', () => {
+        const cases = [
+            { description: 'skips forwarding at the Rspamd threshold', spamScore: 10, reason: 'forwardSkip' },
+            { description: 'forwards below the Rspamd threshold', spamScore: 9 },
+            { description: 'forwards without an Rspamd score', spamScore: false },
+            { description: 'forwards when the threshold is disabled', spamScore: 10, forwardSkip: 0 },
+            { description: 'keeps the existing policy at other spam levels', spamScore: 10, spamLevel: 90 },
+            { description: 'logs a spam filter skip with a zero score', spamScore: 0, filterSpam: true, reason: 'filter' },
+            { description: 'logs the filter as the reason when both checks apply', spamScore: 10, filterSpam: true, reason: 'filter' }
+        ];
+
+        for (const { description, spamScore, spamLevel = 100, forwardSkip = 10, filterSpam = false, reason } of cases) {
+            it(description, async () => {
+                const filters = filterSpam
+                    ? [{ _id: new ObjectId(), query: { headers: { from: 'alice@example.com' } }, action: { spam: true } }]
+                    : [];
+                const { handler } = createRealIndexerHandler({ filters });
+                const queued = [];
+                const logs = [];
+                handler.loggelf = entry => logs.push(entry);
+                handler.messageHandler.counters.asyncTTLCounter = async () => ({ success: true });
+                handler.maildrop.pushStream = async mail => {
+                    queued.push(mail);
+                    return { id: 'forward-id' };
+                };
+
+                const { response } = await handler.storeMessage(
+                    {
+                        _id: new ObjectId(),
+                        address: 'recipient@example.com',
+                        spamLevel,
+                        targets: [{ type: 'mail', value: 'forward@example.net' }]
+                    },
+                    {
+                        sender: 'alice@example.com',
+                        raw: Buffer.from('From: alice@example.com\r\nSubject: =?UTF-8?Q?Forwarding_=C3=A9?=\r\n\r\nHello world\r\n'),
+                        forwardSkip,
+                        meta: { spamScore }
+                    }
+                );
+
+                expect(response.filterResults.find(entry => entry.uid)).to.have.property('path', filterSpam ? 'Junk' : 'INBOX');
+                expect(queued).to.have.length(reason ? 0 : 1);
+                const skipped = logs.filter(entry => entry._code === 'ESPAM');
+                expect(skipped).to.have.length(reason ? 1 : 0);
+                if (reason) {
+                    expect(skipped[0]).to.include({ _subject: 'Forwarding é', _spam_score: spamScore, _forward_skip_reason: reason });
+                }
+            });
+        }
+    });
 
     it('should force ham to INBOX even when spamLevel would mark the message as spam', async () => {
         const { addOptions, result } = await runCase({
