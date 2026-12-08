@@ -10,7 +10,7 @@
 const crypto = require('crypto');
 const { expect } = require('chai');
 const { Writable } = require('stream');
-const { ObjectId } = require('mongodb');
+const { MongoServerError, ObjectId } = require('mongodb');
 const db = require('../lib/db');
 const errors = require('../lib/errors');
 const AttachmentStorage = require('../lib/attachment-storage');
@@ -145,6 +145,35 @@ describe('Attachment store failure paths', function () {
             expect(reported.some(message => message.includes('Invalid magic'))).to.be.true;
         });
     });
+
+    for (const mode of ['gridstore', 's3']) {
+        it(`rejects missing deduplication magic and preserves existing references (${mode})`, async function () {
+            const body = Buffer.from('deduplication requires magic');
+            const id = crypto.createHash('sha256').update(body).digest();
+            if (mode === 's3') {
+                storage = new AttachmentStorage({
+                    gridfs: db.gridfs,
+                    redis: db.redis,
+                    options: { type: 's3', bucket, s3: { bucket: 'unused', prefix: 'test' } },
+                    s3Client: {}
+                });
+            }
+
+            const createError = attachment => new Promise(resolve => storage.create(attachment, resolve));
+            expect(await createError({ body })).to.be.instanceOf(MongoServerError);
+
+            const files = db.gridfs.collection(`${bucket}.files`);
+            const metadata = { c: 1, m: 7, contentType: 'text/plain' };
+            await files.insertOne({ _id: id, length: body.length, metadata });
+            for (const attachment of [{ body }, { body, magic: null }]) {
+                expect(await createError(attachment)).to.be.instanceOf(MongoServerError);
+                expect((await files.findOne({ _id: id })).metadata).to.deep.equal(metadata);
+            }
+
+            expect(await storage.deleteAsync(id, 7)).to.be.true;
+            expect((await storage.get(id)).metadata).to.include({ c: 0, m: 0 });
+        });
+    }
 
     describe('GridFS store', function () {
         it('fails when the lock for a new upload can not be taken in time', async function () {
