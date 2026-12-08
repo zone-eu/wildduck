@@ -176,6 +176,27 @@ describe('Attachment store failure paths', function () {
             expect((await create(storage, 'database down').catch(err => err)).message).to.equal('not primary');
         });
 
+        it('releases the reference if writing the legacy MIME type fails and restores the type on retry', async function () {
+            const filesName = `${bucket}.files`;
+            const files = db.gridfs.collection(filesName);
+            const updateOne = files.updateOne.bind(files);
+            const writeError = new Error('MIME type write failed');
+            files.updateOne = (query, update) => (update.$set.contentType ? Promise.reject(writeError) : updateOne(query, update));
+            storage.gridstore.gridfs = { collection: name => (name === filesName ? files : db.gridfs.collection(name)) };
+
+            const body = 'MIME type compatibility';
+            const id = crypto.createHash('sha256').update(body).digest();
+            expect(await create(storage, body, 7).catch(err => err)).to.equal(writeError);
+            const pending = await files.findOne({ _id: id });
+            expect(pending.metadata).to.include({ c: 0, m: 0, contentType: 'text/plain' });
+
+            files.updateOne = updateOne;
+            expect(await create(storage, body, 7)).to.deep.equal(id);
+            const finalized = await files.findOne({ _id: id });
+            expect(finalized.contentType).to.equal('text/plain');
+            expect(finalized.metadata).to.include({ c: 1, m: 7, contentType: 'text/plain' });
+        });
+
         it('gives up on an upload that keeps failing, and releases its lock', async function () {
             let attempts = 0;
             storage.gridstore.gridstore.openUploadStreamWithId = () => {
@@ -201,6 +222,9 @@ describe('Attachment store failure paths', function () {
             let id = await create(storage, 'cleanup fails once');
             expect(attempts).to.equal(2);
             expect((await storage.get(id)).count).to.equal(1);
+            const file = await db.gridfs.collection(`${bucket}.files`).findOne({ _id: id });
+            expect(file.contentType).to.equal('text/plain');
+            expect(file.metadata.contentType).to.equal('text/plain');
         });
 
         it('does not remove anything after losing the lock of an upload', async function () {
