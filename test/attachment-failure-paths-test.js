@@ -176,25 +176,45 @@ describe('Attachment store failure paths', function () {
             expect((await create(storage, 'database down').catch(err => err)).message).to.equal('not primary');
         });
 
-        it('releases the reference if writing the legacy MIME type fails and restores the type on retry', async function () {
+        it('publishes the legacy MIME type before another writer can take a deduplication reference', async function () {
             const filesName = `${bucket}.files`;
             const files = db.gridfs.collection(filesName);
-            const updateOne = files.updateOne.bind(files);
-            const writeError = new Error('MIME type write failed');
-            files.updateOne = (query, update) => (update.$set.contentType ? Promise.reject(writeError) : updateOne(query, update));
+            const insertOne = files.insertOne.bind(files);
+            let reused;
+            files.insertOne = async (file, options) => {
+                const result = await insertOne(file, options);
+                // This mirrors the 1.55.x deduplication writer, which sees the record before
+                // the GridFS stream's finish event and reads the top-level type on download.
+                reused = await files.findOneAndUpdate(
+                    { _id: file._id },
+                    { $inc: { 'metadata.c': 1, 'metadata.m': 3 } },
+                    { returnDocument: 'after' }
+                );
+                return result;
+            };
             storage.gridstore.gridfs = { collection: name => (name === filesName ? files : db.gridfs.collection(name)) };
 
+            const id = await create(storage, 'first visible record', 7);
+            expect(reused.contentType).to.equal('text/plain');
+            expect(reused.metadata).to.include({ c: 2, m: 10, contentType: 'text/plain' });
+            expect((await storage.get(id)).count).to.equal(2);
+        });
+
+        it('repairs a metadata-only record and adds the deduplication reference in one write', async function () {
+            const filesName = `${bucket}.files`;
+            const files = db.gridfs.collection(filesName);
             const body = 'MIME type compatibility';
             const id = crypto.createHash('sha256').update(body).digest();
-            expect(await create(storage, body, 7).catch(err => err)).to.equal(writeError);
-            const pending = await files.findOne({ _id: id });
-            expect(pending.metadata).to.include({ c: 0, m: 0, contentType: 'text/plain' });
+            await files.insertOne({ _id: id, metadata: { c: 1, m: 3, contentType: 'text/html' } });
+            files.updateOne = async () => {
+                throw new Error('Unexpected follow-up write during deduplication');
+            };
+            storage.gridstore.gridfs = { collection: name => (name === filesName ? files : db.gridfs.collection(name)) };
 
-            files.updateOne = updateOne;
             expect(await create(storage, body, 7)).to.deep.equal(id);
             const finalized = await files.findOne({ _id: id });
-            expect(finalized.contentType).to.equal('text/plain');
-            expect(finalized.metadata).to.include({ c: 1, m: 7, contentType: 'text/plain' });
+            expect(finalized.contentType).to.equal('text/html');
+            expect(finalized.metadata).to.include({ c: 2, m: 10, contentType: 'text/html' });
         });
 
         it('gives up on an upload that keeps failing, and releases its lock', async function () {

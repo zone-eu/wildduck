@@ -159,7 +159,8 @@ describe('Storage tests', function () {
         }
         const stored = await db.gridfs.collection('storage.files').findOne({ _id: new ObjectId(upload.body.id) });
         expect(stored.contentType).to.equal('application/pdf');
-        expect(stored.metadata.contentType).to.equal('application/pdf');
+        expect(stored.metadata).to.include({ contentType: 'application/pdf' });
+        expect(stored.metadata.user).to.deep.equal(new ObjectId(user));
 
         const listing = await server.get(`/users/${user}/storage`).send({}).expect(200);
         const fileData = listing.body.results.find(entry => entry.id === upload.body.id);
