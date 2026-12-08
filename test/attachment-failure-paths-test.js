@@ -200,22 +200,42 @@ describe('Attachment store failure paths', function () {
             expect((await storage.get(id)).count).to.equal(2);
         });
 
-        it('repairs a metadata-only record and adds the deduplication reference in one write', async function () {
-            const filesName = `${bucket}.files`;
-            const files = db.gridfs.collection(filesName);
-            const body = 'MIME type compatibility';
-            const id = crypto.createHash('sha256').update(body).digest();
-            await files.insertOne({ _id: id, metadata: { c: 1, m: 3, contentType: 'text/html' } });
-            files.updateOne = async () => {
-                throw new Error('Unexpected follow-up write during deduplication');
-            };
-            storage.gridstore.gridfs = { collection: name => (name === filesName ? files : db.gridfs.collection(name)) };
+        for (const mode of ['gridstore', 's3']) {
+            it(`repairs a metadata-only record and adds the deduplication reference in one write (${mode})`, async function () {
+                const filesName = `${bucket}.files`;
+                const files = db.gridfs.collection(filesName);
+                const body = 'MIME type compatibility';
+                const id = crypto.createHash('sha256').update(body).digest();
+                await files.insertOne({ _id: id, metadata: { c: 1, m: 3, contentType: 'text/html' } });
+                const originalFindOneAndUpdate = files.findOneAndUpdate.bind(files);
+                const updatedRecords = [];
+                files.findOneAndUpdate = async (...args) => {
+                    const result = await originalFindOneAndUpdate(...args);
+                    updatedRecords.push(await files.findOne({ _id: id }));
+                    return result;
+                };
+                files.updateOne = async () => {
+                    throw new Error('Unexpected follow-up write during deduplication');
+                };
+                if (mode === 's3') {
+                    storage = new AttachmentStorage({
+                        gridfs: db.gridfs,
+                        redis: db.redis,
+                        options: { type: 's3', bucket, minObjectSize: 1, s3: { bucket: 'unused', prefix: 'test' } },
+                        s3Client: {}
+                    });
+                    // The S3 catalog is used to reference an existing record, with no object-store request.
+                    storage.catalog.files = files;
+                } else {
+                    storage.gridstore.gridfs = { collection: name => (name === filesName ? files : db.gridfs.collection(name)) };
+                }
 
-            expect(await create(storage, body, 7)).to.deep.equal(id);
-            const finalized = await files.findOne({ _id: id });
-            expect(finalized.contentType).to.equal('text/html');
-            expect(finalized.metadata).to.include({ c: 2, m: 10, contentType: 'text/html' });
-        });
+                expect(await create(storage, body, 7)).to.deep.equal(id);
+                expect(updatedRecords).to.have.length(1);
+                expect(updatedRecords[0].contentType).to.equal('text/html');
+                expect(updatedRecords[0].metadata).to.include({ c: 2, m: 10, contentType: 'text/html' });
+            });
+        }
 
         it('gives up on an upload that keeps failing, and releases its lock', async function () {
             let attempts = 0;
