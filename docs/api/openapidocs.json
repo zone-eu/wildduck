@@ -1014,7 +1014,7 @@
                                         },
                                         "requirePasswordChange": {
                                             "type": "boolean",
-                                            "description": "Indicates if account password has been reset and should be replaced"
+                                            "description": "Indicates whether the user must change the account password"
                                         }
                                     },
                                     "required": [
@@ -1059,6 +1059,10 @@
                                             }
                                         ],
                                         "description": "New password for the account. Set to boolean false to disable password usage for the master scope, Application Specific Passwords would still be allowed"
+                                    },
+                                    "requirePasswordChange": {
+                                        "type": "boolean",
+                                        "description": "If true then requires the user to change the account password at the next login. Not available for user-role tokens"
                                     },
                                     "hashedPassword": {
                                         "type": "boolean",
@@ -13530,7 +13534,7 @@
                                         },
                                         "requirePasswordChange": {
                                             "type": "boolean",
-                                            "description": "Indicates if account password has been reset and should be replaced"
+                                            "description": "Indicates whether the user must change the account password"
                                         },
                                         "token": {
                                             "type": "string",

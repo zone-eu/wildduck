@@ -256,6 +256,7 @@ describe('API Users', function () {
                 quota: 999999999999,
                 recipients: 999999,
                 require2faEnabled: false,
+                requirePasswordChange: true,
                 featureFlags: {
                     indexing: true
                 }
@@ -271,6 +272,7 @@ describe('API Users', function () {
         expect(getResponse.body.limits.quota.allowed).to.equal(1073741824);
         expect(getResponse.body.limits.recipients.allowed).to.equal(2000);
         expect(getResponse.body.require2faEnabled).to.equal(true);
+        expect(getResponse.body.requirePasswordChange).to.equal(false);
         expect(getResponse.body.featureFlags).to.deep.equal({});
     });
 
@@ -373,6 +375,34 @@ describe('API Users', function () {
 
         // try out token 2, should fail as it was not renewed
         await server.get(`/users/me?accessToken=${token2}`).expect(403);
+    });
+
+    it('should require a password change through PUT /users/{user}', async () => {
+        const path = `/users/${user}`;
+        const username = `myuser2${RUN}`;
+
+        await server.put(path).send({ requirePasswordChange: true }).expect(200);
+        await server.put(path).send({ require2faEnabled: false }).expect(200);
+        const required = await server.get(path).expect(200);
+        expect(required.body.requirePasswordChange).to.be.true;
+
+        const currentLogin = await server.post('/authenticate').send({ username, password: 'secretvalue' }).expect(200);
+        expect(currentLogin.body.requirePasswordChange).to.be.true;
+
+        const newPassword = 'replacement-for-password-change';
+        await server.put(path).send({ requirePasswordChange: true, password: newPassword }).expect(200);
+        const replacementLogin = await server.post('/authenticate').send({ username, password: newPassword, token: true }).expect(200);
+        expect(replacementLogin.body.requirePasswordChange).to.be.true;
+
+        const scopedLogin = await server.post('/authenticate').send({ username, password: newPassword, scope: 'mcp' }).expect(403);
+        expect(scopedLogin.body.code).to.equal('InvalidAuthScope');
+
+        await server
+            .put(`/users/me?accessToken=${replacementLogin.body.token}`)
+            .send({ existingPassword: newPassword, password: 'secretvalue' })
+            .expect(200);
+        const changed = await server.get(path).expect(200);
+        expect(changed.body.requirePasswordChange).to.be.false;
     });
 
     it('should PUT /users/{user}/logout expect success', async () => {
