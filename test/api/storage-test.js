@@ -8,6 +8,7 @@ const supertest = require('supertest');
 const chai = require('chai');
 const { ObjectId } = require('mongodb');
 const db = require('../../lib/db');
+const { connect } = require('./_helpers');
 
 const expect = chai.expect;
 chai.config.includeStack = true;
@@ -154,9 +155,7 @@ describe('Storage tests', function () {
             .expect(200);
         expect(upload.body.success).to.be.true;
 
-        if (!db.database) {
-            await db.connect();
-        }
+        await connect();
         const stored = await db.gridfs.collection('storage.files').findOne({ _id: new ObjectId(upload.body.id) });
         expect(stored.contentType).to.equal('application/pdf');
         expect(stored.metadata).to.include({ contentType: 'application/pdf' });

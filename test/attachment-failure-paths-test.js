@@ -61,6 +61,15 @@ describe('Attachment store failure paths', function () {
         storage = new AttachmentStorage({ gridfs: db.gridfs, redis: db.redis, options: { type: 'gridstore', bucket } });
     });
 
+    // an S3 store whose client is never called, for paths that only touch the catalog
+    const createS3Storage = options =>
+        new AttachmentStorage({
+            gridfs: db.gridfs,
+            redis: db.redis,
+            options: { type: 's3', bucket, ...options, s3: { bucket: 'unused', prefix: 'test' } },
+            s3Client: {}
+        });
+
     afterEach(async function () {
         for (let suffix of ['files', 'chunks', 'trash']) {
             await db.gridfs
@@ -151,12 +160,7 @@ describe('Attachment store failure paths', function () {
             const body = Buffer.from('deduplication requires magic');
             const id = crypto.createHash('sha256').update(body).digest();
             if (mode === 's3') {
-                storage = new AttachmentStorage({
-                    gridfs: db.gridfs,
-                    redis: db.redis,
-                    options: { type: 's3', bucket, s3: { bucket: 'unused', prefix: 'test' } },
-                    s3Client: {}
-                });
+                storage = createS3Storage();
             }
 
             const createError = attachment => new Promise(resolve => storage.create(attachment, resolve));
@@ -214,11 +218,7 @@ describe('Attachment store failure paths', function () {
                 const result = await insertOne(file, options);
                 // This mirrors the 1.55.x deduplication writer, which sees the record before
                 // the GridFS stream's finish event and reads the top-level type on download.
-                reused = await files.findOneAndUpdate(
-                    { _id: file._id },
-                    { $inc: { 'metadata.c': 1, 'metadata.m': 3 } },
-                    { returnDocument: 'after' }
-                );
+                reused = await files.findOneAndUpdate({ _id: file._id }, { $inc: { 'metadata.c': 1, 'metadata.m': 3 } }, { returnDocument: 'after' });
                 return result;
             };
             storage.gridstore.gridfs = { collection: name => (name === filesName ? files : db.gridfs.collection(name)) };
@@ -247,12 +247,7 @@ describe('Attachment store failure paths', function () {
                     throw new Error('Unexpected follow-up write during deduplication');
                 };
                 if (mode === 's3') {
-                    storage = new AttachmentStorage({
-                        gridfs: db.gridfs,
-                        redis: db.redis,
-                        options: { type: 's3', bucket, minObjectSize: 1, s3: { bucket: 'unused', prefix: 'test' } },
-                        s3Client: {}
-                    });
+                    storage = createS3Storage({ minObjectSize: 1 });
                     // The S3 catalog is used to reference an existing record, with no object-store request.
                     storage.catalog.files = files;
                 } else {
