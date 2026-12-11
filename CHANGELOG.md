@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.56.1](https://github.com/zone-eu/wildduck/compare/v1.56.0...v1.56.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* bump deps ([#1284](https://github.com/zone-eu/wildduck/issues/1284)) ([f92ce15](https://github.com/zone-eu/wildduck/commit/f92ce15eb9ae33ee6e990d3d4db2e6df05df6895))
+
 ## [1.56.0](https://github.com/zone-eu/wildduck/compare/v1.55.3...v1.56.0) (2026-12-09)
 
 
