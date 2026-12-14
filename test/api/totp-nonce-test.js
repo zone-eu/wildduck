@@ -102,6 +102,7 @@ describe('Authenticate Strict 2FA Handling', function () {
                     scope: 'master',
                     require2fa: ['totp'],
                     require2faEnabled: true,
+                    authVersion: 7,
                     requirePasswordChange: false
                 },
                 user
@@ -144,6 +145,7 @@ describe('Authenticate Strict 2FA Handling', function () {
                     methods: ['totp'],
                     tokenRequested: true,
                     tokenScope: 'master',
+                    authVersion: 7,
                     passwordChangeRequired: false
                 }
             ]
@@ -223,6 +225,7 @@ describe('Authenticate Strict 2FA Handling', function () {
                     scope: 'mcp',
                     require2fa: ['totp'],
                     require2faEnabled: true,
+                    authVersion: 7,
                     requirePasswordChange: false
                 },
                 user
@@ -254,7 +257,7 @@ describe('Authenticate Strict 2FA Handling', function () {
         expect(res.statusCode).to.equal(200);
         expect(res.body.token).to.not.exist;
         expect(res.body.totpNonce).to.equal(twoFactorNonce);
-        expect(pendingData).to.deep.equal({ methods: ['totp'], tokenRequested: true, tokenScope: 'mcp', passwordChangeRequired: false });
+        expect(pendingData).to.deep.equal({ methods: ['totp'], tokenRequested: true, tokenScope: 'mcp', authVersion: 7, passwordChangeRequired: false });
     });
 
     it('should return a token and standalone TOTP nonce when strict2fa is disabled', async () => {
@@ -274,6 +277,7 @@ describe('Authenticate Strict 2FA Handling', function () {
                     scope: 'master',
                     require2fa: ['totp'],
                     require2faEnabled: true,
+                    authVersion: 7,
                     requirePasswordChange: false
                 },
                 user
@@ -317,6 +321,7 @@ describe('Authenticate Strict 2FA Handling', function () {
                 {
                     methods: ['totp'],
                     tokenRequested: false,
+                    authVersion: 7,
                     masterTokenHash: crypto.createHash('sha256').update(accessToken).digest('hex')
                 }
             ]
@@ -331,11 +336,13 @@ describe('Master token MCP exchange', function () {
     it('mints an independent MCP session after MFA assurance', async () => {
         let mintedFor;
         let mintedData;
+        let requirePasswordChange = false;
         const sess = crypto.randomBytes(20).toString('hex');
         const route = getAuthRoute(
             {
                 getAuthTokenRequirements: async () => ({
                     authVersion: 7,
+                    requirePasswordChange,
                     mfaRequired: true,
                     disabled: false,
                     suspended: false,
@@ -353,35 +360,39 @@ describe('Master token MCP exchange', function () {
             'createScopedAuthenticationToken'
         );
 
-        const res = getResponse();
-        await route.handler(
-            {
-                route: { spec: route.spec },
-                params: { scope: 'mcp', sess, ip: '192.0.2.1' },
-                role: 'user',
+        const req = {
+            route: { spec: route.spec },
+            params: { scope: 'mcp', sess, ip: '192.0.2.1' },
+            role: 'user',
+            user: user.toString(),
+            accessToken: {
                 user: user.toString(),
-                accessToken: {
-                    user: user.toString(),
-                    authVersion: 7,
-                    assuranceRecorded: true,
-                    mfaRequired: true,
-                    mfaVerified: true,
-                    passwordChangeRequired: false
-                },
-                validate: assertGranted
+                authVersion: 7,
+                assuranceRecorded: true,
+                mfaRequired: true,
+                mfaVerified: true,
+                passwordChangeRequired: false
             },
-            res
-        );
+            validate: assertGranted
+        };
+        const res = getResponse();
+        await route.handler(req, res);
 
         expect(res.statusCode).to.equal(200);
         expect(mintedFor).to.equal(user.toString());
-        expect(mintedData).to.deep.equal({ sess, ip: '192.0.2.1' });
+        expect(mintedData).to.deep.equal({ authVersion: 7, sess, ip: '192.0.2.1' });
         expect(res.body).to.deep.equal({
             success: true,
             scope: 'mcp',
             id: crypto.createHash('sha256').update(mcpToken).digest('hex'),
             token: mcpToken
         });
+
+        requirePasswordChange = true;
+        const blocked = getResponse();
+        await route.handler(req, blocked);
+        expect(blocked.statusCode).to.equal(403);
+        expect(blocked.body.code).to.equal('PasswordChangeRequired');
     });
 
     it('declares sess and ip on the request body, not the path, of the mint route', async () => {
@@ -647,6 +658,7 @@ describe('Pending 2FA Nonce Handling', function () {
                 return {
                     user,
                     key: 'pending2fa:test',
+                    authVersion: 0,
                     data: {
                         user: user.toString(),
                         methods: '["totp"]',
@@ -716,6 +728,7 @@ describe('Pending 2FA Nonce Handling', function () {
                     return {
                         user,
                         key: 'pending2fa:test',
+                        authVersion: 0,
                         data: {
                             user: user.toString(),
                             methods: '["totp"]',
@@ -759,6 +772,8 @@ describe('Pending 2FA Nonce Handling', function () {
                     '["totp"]',
                     'tokenRequested',
                     'true',
+                    'authVersion',
+                    '7',
                     'created',
                     Date.now().toString()
                 ],
@@ -784,6 +799,7 @@ describe('Pending 2FA Nonce Handling', function () {
         const restored = await UserHandler.prototype.restorePending2faAuth.call(handler, consumedPending2faAuth);
 
         expect(consumedPending2faAuth.tokenRequested).to.be.true;
+        expect(consumedPending2faAuth.authVersion).to.equal(7);
         expect(consumedPending2faAuth.methods).to.deep.equal(['totp']);
         expect(restored).to.be.true;
         expect(restoredHmsetArgs[0]).to.equal(consumedPending2faAuth.key);
@@ -1003,7 +1019,7 @@ describe('Pending 2FA Nonce Handling', function () {
         expect(err.code).to.equal('Invalid2faNonce');
     });
 
-    it('should not update WebAuthn counter when pending 2FA nonce consumption fails', async () => {
+    it('should not update the WebAuthn counter after a pending nonce becomes stale', async () => {
         const user = new ObjectId();
         const challenge = crypto.randomBytes(32).toString('hex');
         const twoFactorNonce = crypto.randomBytes(20).toString('hex');
@@ -1019,6 +1035,7 @@ describe('Pending 2FA Nonce Handling', function () {
 
         const handler = {
             redis: {
+                eval: async () => [1, 60000, 'user', user.toString(), 'methods', '["webauthn"]', 'authVersion', '7'],
                 multi() {
                     return {
                         hgetall() {
@@ -1047,6 +1064,7 @@ describe('Pending 2FA Nonce Handling', function () {
                     return {
                         findOne: async () => ({
                             enabled2fa: ['webauthn'],
+                            authVersion: 8,
                             webauthn: {
                                 credentials: [
                                     {
@@ -1065,14 +1083,7 @@ describe('Pending 2FA Nonce Handling', function () {
                     };
                 }
             },
-            consumePending2faAuth: async () => {
-                calls.push('consumePending');
-                const err = new Error('Invalid or expired 2FA nonce');
-                err.response = 'NO';
-                err.responseCode = 403;
-                err.code = 'Invalid2faNonce';
-                throw err;
-            }
+            consumePending2faAuth: UserHandler.prototype.consumePending2faAuth
         };
 
         let err;
@@ -1093,7 +1104,7 @@ describe('Pending 2FA Nonce Handling', function () {
 
         expect(err).to.exist;
         expect(err.code).to.equal('Invalid2faNonce');
-        expect(calls).to.deep.equal(['assertionResult', 'consumePending']);
+        expect(calls).to.deep.equal(['assertionResult']);
     });
 });
 
@@ -1126,6 +1137,7 @@ describe('Temporary Password With Pending 2FA', function () {
         await UserHandler.prototype.generatePending2faNonce.call(handler, user, {
             methods: ['totp'],
             tokenRequested: true,
+            authVersion: 7,
             passwordChangeRequired: true
         });
         expect(storedData.passwordChangeRequired).to.equal('true');
@@ -1146,6 +1158,7 @@ describe('Temporary Password With Pending 2FA', function () {
                 pending2fa: {
                     tokenRequested: true,
                     tokenScope: 'master',
+                    authVersion: 7,
                     passwordChangeRequired: true
                 }
             }),
@@ -1176,6 +1189,7 @@ describe('Temporary Password With Pending 2FA', function () {
         expect(res.statusCode).to.equal(200);
         expect(res.body.token).to.exist;
         expect(tokenOptions.mfaVerified).to.be.true;
+        expect(tokenOptions.authVersion).to.equal(7);
         expect(tokenOptions.passwordChangeRequired).to.be.true;
     });
 });

@@ -397,6 +397,18 @@ describe('API Users', function () {
         const scopedLogin = await server.post('/authenticate').send({ username, password: newPassword, scope: 'mcp' }).expect(403);
         expect(scopedLogin.body.code).to.equal('InvalidAuthScope');
 
+        const unchanged = await server
+            .put(`/users/me?accessToken=${replacementLogin.body.token}`)
+            .send({ existingPassword: newPassword, password: newPassword })
+            .expect(403);
+        expect(unchanged.body.code).to.equal('PasswordChangeRequired');
+
+        const personalToken = await server
+            .post(`/users/me/mcp-tokens?accessToken=${replacementLogin.body.token}`)
+            .send({ description: 'Personal MCP token' })
+            .expect(403);
+        expect(personalToken.body.code).to.equal('PasswordChangeRequired');
+
         await server
             .put(`/users/me?accessToken=${replacementLogin.body.token}`)
             .send({ existingPassword: newPassword, password: 'secretvalue' })
