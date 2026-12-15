@@ -273,6 +273,24 @@ describe('MCP token handler', () => {
         await expectCode(fixture.handler.authenticate(created.token), 'InvalidMcpToken');
     });
 
+    it('reports a failed role lookup as a database error instead of an invalid token', async () => {
+        const fixture = createFixture();
+        const created = await fixture.handler.create(fixture.user._id, { description: 'Client' });
+        const collection = fixture.handler.users.collection;
+        fixture.handler.users.collection = name =>
+            name === 'roles'
+                ? {
+                      async findOne() {
+                          throw new Error('unavailable');
+                      }
+                  }
+                : collection.call(fixture.handler.users, name);
+        await expectCode(fixture.handler.authenticate(created.token), 'InternalDatabaseError');
+
+        fixture.handler.users.collection = collection;
+        expect((await fixture.handler.authenticate(created.token)).role).to.equal('mcp:read');
+    });
+
     it('immediately rejects revocation, expiration, authVersion changes, and unavailable users', async () => {
         let fixture = createFixture();
         let created = await fixture.handler.create(fixture.user._id, { description: 'Client' });

@@ -400,6 +400,41 @@ describe('API user role and permission policies', function () {
         expect(response.json().code).to.equal('InvalidToken');
     });
 
+    it('reports a failed role lookup as a server error and keeps the token usable', async () => {
+        const handler = new McpTokenHandler({ users: db.users, redis: db.redis });
+        const mcpToken = await handler.create(user, { description: 'role lookup failure test' });
+        const calls = [
+            () => request('GET', '/users/me', ownToken.accessToken),
+            () => app.inject({ method: 'GET', url: `/users/${user}/labels`, headers: { authorization: `Bearer ${mcpToken.token}` } })
+        ];
+        const collection = db.users.collection;
+        db.users.collection = function (name, ...args) {
+            if (name === 'roles') {
+                return {
+                    async findOne() {
+                        throw new Error('unavailable');
+                    }
+                };
+            }
+            return collection.call(this, name, ...args);
+        };
+
+        try {
+            for (const call of calls) {
+                const response = await call();
+                expect(response.statusCode).to.equal(500);
+                expect(response.json().code).to.equal('InternalDatabaseError');
+            }
+        } finally {
+            db.users.collection = collection;
+        }
+
+        for (const call of calls) {
+            expect((await call()).statusCode).to.equal(200);
+        }
+        await handler.revoke(user, mcpToken.id);
+    });
+
     it('applies updated policies to existing MCP tokens on their next API request', async () => {
         const handler = new McpTokenHandler({ users: db.users, redis: db.redis });
         const token = await handler.create(user, { description: 'permissions integration test' });

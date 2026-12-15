@@ -476,8 +476,11 @@ function createApp(options = {}) {
                 // Every MCP token holder reaches this listener from the same socket, so a budget
                 // here would also let one of them spend everyone else's.
                 authenticated = await mcpTokenHandler.authenticate(bearerToken);
-                request.role = authenticated.roleSnapshot || (await roles.forUser(authenticated.role, authenticated.user));
-            } catch {
+                request.role = authenticated.roleSnapshot;
+            } catch (err) {
+                if (err.responseCode >= 500) {
+                    throw err;
+                }
                 return fail();
             }
 
@@ -649,7 +652,11 @@ function createApp(options = {}) {
 
                     try {
                         request.role = await roles.forUser(tokenData.role, userData);
-                    } catch {
+                    } catch (err) {
+                        if (err.responseCode >= 500) {
+                            // a failed lookup says nothing about the token, the client must not discard it
+                            throw err;
+                        }
                         return fail();
                     }
                     // pass
@@ -716,7 +723,7 @@ function createApp(options = {}) {
             _http_route: path,
             _http_method: request.method,
             _user: request.user,
-            _role: String(request.role),
+            _role: request.role && String(request.role),
 
             _api_response: body.success ? 'success' : 'fail',
 
