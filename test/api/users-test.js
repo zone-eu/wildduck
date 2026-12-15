@@ -8,6 +8,7 @@ const { once } = require('events');
 const BSON = require('bson');
 const { ExportStream } = require('../../lib/export');
 const db = require('../../lib/db');
+const hashes = require('../../lib/hashes');
 const { createRoleToken } = require('./_helpers');
 
 const expect = chai.expect;
@@ -409,12 +410,21 @@ describe('API Users', function () {
             .expect(403);
         expect(personalToken.body.code).to.equal('PasswordChangeRequired');
 
-        await server
-            .put(`/users/me?accessToken=${replacementLogin.body.token}`)
-            .send({ existingPassword: newPassword, password: 'secretvalue' })
-            .expect(200);
+        await server.put(`/users/me?accessToken=${replacementLogin.body.token}`).send({ existingPassword: newPassword, password: 'secretvalue' }).expect(200);
         const changed = await server.get(path).expect(200);
         expect(changed.body.requirePasswordChange).to.be.false;
+
+        // a password hash can not be compared against the old password, so it needs an explicit waiver
+        const hashed = { password: await hashes.hash('secretvalue'), hashedPassword: true };
+        await server.put(path).send({ requirePasswordChange: true }).expect(200);
+        const refused = await server.put(path).send(hashed).expect(403);
+        expect(refused.body.code).to.equal('PasswordChangeRequired');
+        await server
+            .put(path)
+            .send({ ...hashed, requirePasswordChange: false })
+            .expect(200);
+        const waived = await server.post('/authenticate').send({ username, password: 'secretvalue' }).expect(200);
+        expect(waived.body.requirePasswordChange).to.be.false;
     });
 
     it('should PUT /users/{user}/logout expect success', async () => {
