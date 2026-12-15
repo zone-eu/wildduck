@@ -60,6 +60,9 @@ describe('Role delegation', () => {
         for (const permissions of [
             { messages: { 'read:any': ['*'] } },
             { messages: { 'read:any': ['internal'] } },
+            { messages: { 'read:any': ['internal.*'] } },
+            { messages: { 'read:any': ['*.*'] } },
+            { messages: { 'read:any': ['*.x'] } },
             { messages: { 'update:any': ['subject'] } },
             { messages: { 'update:own': ['body'] } },
             { roles: { 'update:any': ['*'] } },

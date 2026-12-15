@@ -2,10 +2,10 @@
 
 const { expect } = require('chai');
 const crypto = require('crypto');
-const { ObjectId } = require('mongodb');
+const { BSON, ObjectId } = require('mongodb');
 const { before, after } = require('mocha');
 const { buildApp } = require('./_inprocess');
-const { createRoleToken, deleteRoleToken } = require('./_helpers');
+const { buildDump, createRoleToken, deleteRoleToken } = require('./_helpers');
 const db = require('../../lib/db');
 
 describe('Roles API', function () {
@@ -61,6 +61,85 @@ describe('Roles API', function () {
         if (roleNames.length) {
             await db.users.collection('roles').deleteMany({ _id: { $in: roleNames } });
             await db.database.collection('tasks').deleteMany({ task: 'role-delete', 'data.role': { $in: roleNames } });
+        }
+    });
+
+    it('protects privileged credentials while allowing default account management', async () => {
+        const created = await request('POST', '/users', rootToken.accessToken, {
+            username: `credentials-${new ObjectId()}`,
+            password: 'Original-password-123',
+            allowUnsafe: true,
+            role: 'root'
+        });
+        expect(created.statusCode).to.equal(200, created.body);
+        const user = created.json().id;
+        users.push(user);
+        const path = `/users/${user}`;
+        const password = { password: 'Replacement-password-123', allowUnsafe: true };
+        for (const role of ['manager', 'webmail']) {
+            const { accessToken } = await createToken(role);
+            for (const [method, suffix, payload] of [
+                ['PUT', '', password],
+                ['PUT', '', { password: false }],
+                ['PUT', '', { disable2fa: true }],
+                ['PUT', '', { require2faEnabled: false }],
+                ['POST', '/password/reset', {}],
+                ['POST', '/asps', { description: 'test' }],
+                ['POST', '/mcp-tokens', { description: 'test' }],
+                ['DELETE', '/2fa'],
+                ['PUT', '/2fa/custom', {}],
+                ['DELETE', '/2fa/custom'],
+                ['POST', '/2fa/totp/setup', { issuer: 'WildDuck' }],
+                ['POST', '/2fa/totp/enable', { token: '123456' }],
+                ['DELETE', '/2fa/totp'],
+                ['POST', '/2fa/webauthn/registration-challenge', { description: 'test', origin: 'https://example.com' }],
+                ['POST', '/2fa/webauthn/registration-attestation', { challenge: 'aa', rawId: 'aa', clientDataJSON: 'aa', attestationObject: 'aa' }],
+                ['DELETE', `/2fa/webauthn/credentials/${new ObjectId()}`]
+            ]) {
+                const response = await request(method, path + suffix, accessToken, payload);
+                expect(response.statusCode, `${role} ${method} ${suffix} ${response.body}`).to.equal(403);
+                expect(response.json().code).to.equal('MissingPrivileges');
+            }
+        }
+
+        const exporter = await createToken('export');
+        const entry = BSON.serialize({ _id: new ObjectId(), user: new ObjectId(user) });
+        const imported = await app.inject({
+            method: 'POST',
+            url: '/data/import',
+            headers: { 'x-access-token': exporter.accessToken, 'content-type': 'application/octet-stream' },
+            payload: await buildDump({ type: 'wildduck_data_export' }, [{ client: 'users', collection: 'asps', entry }])
+        });
+        expect(imported.statusCode).to.equal(403, imported.body);
+        expect(imported.json().code).to.equal('MissingPrivileges');
+
+        expect((await request('PUT', path, rootToken.accessToken, { role: null })).statusCode).to.equal(200);
+        for (const role of ['manager', 'webmail']) {
+            const { accessToken } = await createToken(role);
+            const response = await request('PUT', path, accessToken, { ...password, password: password.password + role });
+            expect(response.statusCode).to.equal(200, response.body);
+        }
+    });
+
+    it('drops role and permissions from imported accounts', async () => {
+        const { accessToken } = await createToken('export');
+        const _id = new ObjectId();
+        const entry = BSON.serialize({ _id, username: `import-${_id}`, role: 'root', permissions: { users: { read: false } } });
+        const payload = await buildDump({ type: 'wildduck_data_export' }, [{ client: 'users', collection: 'users', entry }]);
+        try {
+            const response = await app.inject({
+                method: 'POST',
+                url: '/data/import',
+                headers: { 'x-access-token': accessToken, 'content-type': 'application/octet-stream' },
+                payload
+            });
+            expect(response.statusCode).to.equal(200, response.body);
+            expect(response.json().result.imported).to.equal(1);
+            const imported = await db.users.collection('users').findOne({ _id });
+            expect(imported).not.to.have.property('role');
+            expect(imported).not.to.have.property('permissions');
+        } finally {
+            await db.users.collection('users').deleteOne({ _id });
         }
     });
 
