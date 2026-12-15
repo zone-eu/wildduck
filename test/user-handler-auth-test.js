@@ -2,6 +2,7 @@
 'use strict';
 
 const { expect } = require('chai');
+const hashes = require('../lib/hashes');
 const UserHandler = require('../lib/user-handler');
 
 // _asyncAuthenticate only needs these four members up to the point where the lookups happen
@@ -117,5 +118,32 @@ describe('UserHandler authentication', function () {
         const result = await createHandler()._asyncAuthenticate('testuser', '', 'imap', meta);
 
         expect(result).to.deep.equal([false, false]);
+    });
+});
+
+describe('UserHandler password updates', function () {
+    it('clears a concurrently imposed requirement only with a new password', async () => {
+        const password = await hashes.hash('original');
+        const collection = {
+            findOne: async () => ({ password, requirePasswordChange: false }),
+            findOneAndUpdate: async (filter, update) => {
+                expect(filter.password).to.equal(password);
+                expect(update.$set.requirePasswordChange).to.equal(false);
+                // The requirement became true after findOne.
+                return { value: filter.requirePasswordChange === false ? null : update.$set };
+            }
+        };
+        const handler = createHandler({ users: { collection: () => collection } });
+
+        let error;
+        try {
+            await handler.update('user', { password: 'original' });
+        } catch (err) {
+            error = err;
+        }
+        expect(error).to.have.property('code', 'PasswordUpdateConflict');
+
+        const result = await handler.update('user', { password: 'replacement' });
+        expect(result.passwordChanged).to.equal(true);
     });
 });
