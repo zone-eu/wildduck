@@ -159,9 +159,14 @@ describe('Per-user limits API', function () {
         }
         await call(app, 'PUT', `/users/${user}`, Object.fromEntries(USER_LIMIT_FIELDS.map(field => [field, 0])));
         const inherited = await call(app, 'GET', `/users/${user}`);
+        const { value: defaultArchiveTime } = await call(app, 'GET', '/settings/const:archive:time');
         for (const field of USER_LIMIT_FIELDS) {
             expect(inherited[field], field).to.equal(0);
-            expect(inherited.limits[field].allowed, field).to.be.greaterThan(0);
+            if (field === 'archiveTime') {
+                expect(inherited.limits[field].allowed, field).to.equal(defaultArchiveTime);
+            } else {
+                expect(inherited.limits[field].allowed, field).to.be.greaterThan(0);
+            }
         }
         expect(inherited.limits.maxLabels.allowed).to.equal(consts.MAX_LABELS);
     });
