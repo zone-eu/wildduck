@@ -127,6 +127,7 @@ describe('Search apply task', function () {
         const mailbox = new ObjectId();
         const messageIds = Array.from({ length: 3000 }, () => new ObjectId());
         const deleted = [];
+        let archiveTimeLookups = 0;
 
         const originalUsers = db.users;
         const originalDatabase = db.database;
@@ -185,7 +186,14 @@ describe('Search apply task', function () {
                         async updateAsync() {
                             return 0;
                         },
+                        async getArchiveTime(archiveUser) {
+                            expect(archiveUser.equals(user)).to.equal(true);
+                            archiveTimeLookups++;
+                            return 0;
+                        },
                         async delAsync(options) {
+                            expect(options.archive).to.equal(true);
+                            expect(options.archiveTime).to.equal(0);
                             deleted.push(options.messageData._id);
                         }
                     }
@@ -197,6 +205,7 @@ describe('Search apply task', function () {
         }
 
         expect(deleted).to.deep.equal(messageIds);
+        expect(archiveTimeLookups).to.equal(1);
     });
 
     it('should apply updates and moves to all 3000 matched messages', async () => {
@@ -538,6 +547,9 @@ describe('Search apply task', function () {
                             },
                             async moveAsync(options) {
                                 return apply(options.messageQuery);
+                            },
+                            async getArchiveTime() {
+                                return 60000;
                             },
                             async delAsync(options) {
                                 return apply(options.messageData.uid);

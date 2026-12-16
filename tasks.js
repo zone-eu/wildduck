@@ -304,6 +304,7 @@ async function archiveExpiredMessages(startTime) {
     });
 
     let deleted = 0;
+    const archiveTimes = new Map();
     try {
         for await (let messageData of cursor) {
             if (Date.now() - startTime > consts.GC_INTERVAL * 0.8) {
@@ -312,10 +313,20 @@ async function archiveExpiredMessages(startTime) {
             }
 
             try {
+                // do not archive messages of deleted users
+                const archive = !messageData.userDeleted && !messageData.copied;
+                let archiveTime;
+                if (archive) {
+                    const user = messageData.user.toString();
+                    if (!archiveTimes.has(user)) {
+                        archiveTimes.set(user, await messageHandler.getArchiveTime(messageData.user));
+                    }
+                    archiveTime = archiveTimes.get(user);
+                }
                 await messageHandler.delAsync({
                     messageData,
-                    // do not archive messages of deleted users
-                    archive: !messageData.userDeleted && !messageData.copied
+                    archive,
+                    archiveTime
                 });
             } catch (err) {
                 log.error('GC', 'Failed to delete expired message id=%s. %s', messageData._id, err.message);

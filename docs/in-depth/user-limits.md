@@ -11,6 +11,7 @@ Administrators can set these fields through `POST /users` and `PUT /users/:user`
 | `maxMcpTokens` | `MAX_MCP_TOKEN_COUNT` (50) | Personal MCP token creation, interactive sessions are separate |
 | `autoreplyInterval` | `const:autoreply:interval`, then `MAX_AUTOREPLY_INTERVAL` (4 hours) | Per-sender autoreply history and its expiry, in milliseconds |
 | `maxAutoreplies` | `MAX_AUTOREPLIES` (2000) | Per-user autoreply sends per 24-hour counter window |
+| `archiveTime` | `const:archive:time`, then `ARCHIVE_TIME` (25 days) | Retention in milliseconds for newly archived deleted messages |
 | `apiMaxDownload` | `const:max:api:download`, then `MAX_API_DOWNLOAD` (0, unlimited) | API attachment and uploaded-file response bytes per 24 hours |
 
 Positive count overrides replace deployment defaults. Label allocation remains capped at `MAX_LABELS`, and the existing global message-size ceiling still applies. IMAP APPEND, LMTP, HTTP parsers and multipart/schema byte limits retain their deployment-wide ceilings.

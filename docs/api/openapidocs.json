@@ -539,6 +539,13 @@
                                         "default": 0,
                                         "maximum": 9007199254740991
                                     },
+                                    "archiveTime": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "description": "Time to keep deleted messages in the archive in milliseconds. 0 inherits the deployment default",
+                                        "default": 0,
+                                        "maximum": 9007199254740991
+                                    },
                                     "apiMaxDownload": {
                                         "type": "integer",
                                         "minimum": 0,
@@ -1057,6 +1064,12 @@
                                             "description": "Minimum interval between autoreplies to the same sender in milliseconds. 0 inherits the deployment default",
                                             "maximum": 9007199254740991
                                         },
+                                        "archiveTime": {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "description": "Time to keep deleted messages in the archive in milliseconds. 0 inherits the deployment default",
+                                            "maximum": 9007199254740991
+                                        },
                                         "apiMaxDownload": {
                                             "type": "integer",
                                             "minimum": 0,
@@ -1331,6 +1344,12 @@
                                         "type": "integer",
                                         "minimum": 0,
                                         "description": "Minimum interval between autoreplies to the same sender in milliseconds. 0 inherits the deployment default",
+                                        "maximum": 9007199254740991
+                                    },
+                                    "archiveTime": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "description": "Time to keep deleted messages in the archive in milliseconds. 0 inherits the deployment default",
                                         "maximum": 9007199254740991
                                     },
                                     "apiMaxDownload": {

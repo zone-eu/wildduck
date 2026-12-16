@@ -24,7 +24,8 @@ const overrides = {
     maxApplicationPasswords: 1,
     maxMcpTokens: 2,
     autoreplyInterval: 60000,
-    maxAutoreplies: 25
+    maxAutoreplies: 25,
+    archiveTime: 7 * 24 * 3600 * 1000
 };
 
 describe('Per-user limits API', function () {
@@ -51,6 +52,7 @@ describe('Per-user limits API', function () {
             await deleteRoleToken(ownToken.tokenHash);
         }
         if (user) {
+            await db.database.collection('archived').deleteMany({ user: new ObjectId(user) });
             await call(app, 'DELETE', `/users/${user}`);
         }
         if (app) {
@@ -162,6 +164,31 @@ describe('Per-user limits API', function () {
             expect(inherited.limits[field].allowed, field).to.be.greaterThan(0);
         }
         expect(inherited.limits.maxLabels.allowed).to.equal(consts.MAX_LABELS);
+    });
+
+    it('sets the expiry of newly archived messages from the effective archive time', async () => {
+        const { id: mailbox } = await call(app, 'POST', `/users/${user}/mailboxes`, { path: 'Archive expiry' });
+        const messagesUrl = `/users/${user}/mailboxes/${mailbox}/messages`;
+        const { settings } = await call(app, 'GET', '/settings?filter=const:archive:time');
+        const defaultArchiveTime = settings[0].value;
+
+        const upload = () => call(app, 'POST', messagesUrl, { subject: 'Archive expiry', text: 'Archive expiry test' });
+        for (const [archiveTime, expected] of [[overrides.archiveTime, overrides.archiveTime], [0, defaultArchiveTime]]) {
+            await call(app, 'PUT', `/users/${user}`, { archiveTime });
+            const { message } = await upload();
+            await call(app, 'DELETE', `${messagesUrl}/${message.id}`);
+
+            const first = await upload();
+            const second = await upload();
+            const result = await call(app, 'DELETE', messagesUrl);
+            expect(result).to.include({ deleted: 2, errors: 0 });
+
+            for (const uid of [message.id, first.message.id, second.message.id]) {
+                const archived = await db.database.collection('archived').findOne({ user: new ObjectId(user), mailbox: new ObjectId(mailbox), uid });
+                expect(archived).to.exist;
+                expect(archived.rdate - archived.archived.getTime()).to.equal(expected);
+            }
+        }
     });
 
 });
