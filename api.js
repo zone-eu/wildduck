@@ -554,8 +554,10 @@ function createApp(options = {}) {
                             */
                     } else if (tokenData.ttl && !isNaN(tokenData.ttl) && Number(tokenData.ttl) > 0) {
                         let tokenTTL = Number(tokenData.ttl);
+                        let tokenLifetime = config.api.accessControl.tokenLifetime || consts.ACCESS_TOKEN_MAX_LIFETIME;
 
-                        if (tools.getAccessTokenRemainingLifetime(tokenData.created, config.api.accessControl.tokenLifetime) > 0) {
+                        // check if token is not too old
+                        if ((Date.now() - Number(tokenData.created)) / 1000 < tokenLifetime) {
                             let assuranceRecorded = 'mfaRequired' in tokenData && 'mfaVerified' in tokenData && 'passwordChangeRequired' in tokenData;
                             let mfaRequired = assuranceRecorded && tokenData.mfaRequired === 'true';
                             let mfaVerified = assuranceRecorded && tokenData.mfaVerified === 'true';

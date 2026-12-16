@@ -209,20 +209,22 @@ describe('Scoped MCP token exchange', function () {
         expect(await db.redis.ttl(secondKey)).to.be.greaterThan(100000);
     });
 
-    it('should require an explicit opt-in to use a session past the default absolute lifetime', async () => {
+    it('should renew the idle TTL past the default absolute lifetime when tokenLifetime is infinite', async () => {
         const master = await loginMaster(account);
         const session = await mintMcpSession(master.token);
         const sessionKey = McpTokenHandler.sessionKey(session.token);
 
         const data = await db.redis.hgetall(sessionKey);
         data.created = Date.now() - (consts.ACCESS_TOKEN_MAX_LIFETIME + 60) * 1000;
+        data.ttl = 120;
         data.s = McpTokenHandler.sessionSignature(session.token, data);
-        await db.redis.hset(sessionKey, 'created', data.created, 's', data.s);
+        await db.redis.multi().hset(sessionKey, 'created', data.created, 'ttl', data.ttl, 's', data.s).expire(sessionKey, 30).exec();
 
         const tokenLifetime = config.api.accessControl.tokenLifetime;
         try {
-            config.api.accessControl.tokenLifetime = 'unlimited';
+            config.api.accessControl.tokenLifetime = Infinity;
             expect((await mcpCall(session.token, 'initialize')).status).to.equal(200);
+            expect(await db.redis.ttl(sessionKey)).to.be.within(31, data.ttl);
 
             config.api.accessControl.tokenLifetime = undefined;
             const response = await mcpCall(session.token, 'initialize');

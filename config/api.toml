@@ -23,7 +23,7 @@ secret = "a secret cat"
 #tokenTTL=1209600
 
 # Maximum lifetime of generated API and interactive MCP access tokens in seconds. Defaults to 180 days.
-# Set tokenLifetime = "unlimited" to allow indefinite renewal while the token is in active use.
+# Set tokenLifetime = inf to allow indefinite renewal while the token is in active use.
 # Tokens still expire after tokenTTL seconds of inactivity and can still be revoked.
 #tokenLifetime=15552000
 
