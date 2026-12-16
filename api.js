@@ -599,9 +599,10 @@ function createApp(options = {}) {
                                 passwordChangeRequired: assuranceRecorded && tokenData.passwordChangeRequired === 'true',
                                 // keeps the session valid after its own account changed the password or 2FA
                                 // setup (which bumps authVersion); a change of another account leaves it alone
-                                update: async changedUser =>
+                                update: async (changedUser, authVersion) =>
                                     String(changedUser) === tokenData.user &&
                                     setAuthToken(tokenData.user, accessToken, {
+                                        authVersion,
                                         role: tokenData.role,
                                         mfaRequired,
                                         mfaVerified,

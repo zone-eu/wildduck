@@ -10,6 +10,7 @@ const chai = require('chai');
 const { ObjectId } = require('mongodb');
 const db = require('../../lib/db');
 const plugins = require('../../lib/plugins');
+const UserHandler = require('../../lib/user-handler');
 const { buildApp } = require('./_inprocess');
 const { createFixtures } = require('./_fixtures');
 const { createRoleToken, deleteRoleToken } = require('./_helpers');
@@ -188,6 +189,59 @@ describe('API defects found by fuzzing and the authorization matrix', function (
             expect(read.statusCode).to.equal(200);
             expect((await db.redis.hgetall(`tn:token:${tokenHash}`)).role).to.equal('user');
         } finally {
+            await deleteRoleToken(tokenHash);
+        }
+    });
+
+    it('accepts pre-PR tokens until an administrator requires a password change for their account', async () => {
+        const path = `/users/${other.ids.user}`;
+        const tokens = [];
+        try {
+            // Pre-PR logins signed these assurance fields. Older logins omitted them.
+            tokens.push(
+                await createRoleToken('user', other.ids.user, { mfaRequired: 'false', mfaVerified: 'false', passwordChangeRequired: 'false' })
+            );
+            tokens.push(await createRoleToken('user', other.ids.user));
+            const unaffected = await createRoleToken('user', fixtures.ids.user);
+            tokens.push(unaffected);
+
+            for (const { accessToken } of tokens) {
+                expect((await send('GET', '/users/me', undefined, accessToken)).statusCode).to.equal(200);
+            }
+
+            expect((await send('PUT', path, { requirePasswordChange: true })).statusCode).to.equal(200);
+
+            for (const { accessToken } of tokens.slice(0, 2)) {
+                const read = await send('GET', '/users/me', undefined, accessToken);
+                expect(read.statusCode).to.equal(403);
+                expect(read.json().code).to.equal('InvalidToken');
+            }
+            expect((await send('GET', '/users/me', undefined, unaffected.accessToken)).statusCode).to.equal(200);
+        } finally {
+            for (const { tokenHash } of tokens) {
+                await deleteRoleToken(tokenHash);
+            }
+        }
+    });
+
+    it('keeps the session revoked when a password change is required before token refresh', async () => {
+        const path = `/users/${fixtures.ids.user}`;
+        const { accessToken, tokenHash } = await createRoleToken('user', fixtures.ids.user);
+        const update = UserHandler.prototype.update;
+        UserHandler.prototype.update = async function (user, values) {
+            const result = await update.call(this, user, values);
+            await update.call(this, user, { requirePasswordChange: true });
+            return result;
+        };
+        try {
+            const change = await send('PUT', path, { password: `own-${fixtures.runId}-replacement` }, accessToken);
+            expect(change.statusCode).to.equal(200);
+
+            const read = await send('GET', path, undefined, accessToken);
+            expect(read.statusCode).to.equal(403);
+            expect(read.json().code).to.equal('InvalidToken');
+        } finally {
+            UserHandler.prototype.update = update;
             await deleteRoleToken(tokenHash);
         }
     });

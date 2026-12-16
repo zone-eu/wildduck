@@ -29,7 +29,7 @@ const connect = () => {
  * otherwise the token belongs to "root".
  * Returns { accessToken, tokenHash }; delete the key with deleteRoleToken.
  */
-const createRoleToken = async (role, user) => {
+const createRoleToken = async (role, user, assurance) => {
     await connect();
 
     const accessToken = crypto.randomBytes(20).toString('hex');
@@ -56,6 +56,8 @@ const createRoleToken = async (role, user) => {
     }
 
     signPayload.role = tokenData.role;
+    Object.assign(signPayload, assurance);
+    Object.assign(tokenData, assurance);
 
     tokenData.s = crypto.createHmac('sha256', config.api.accessControl.secret).update(JSON.stringify(signPayload)).digest('hex');
 
