@@ -8,6 +8,7 @@ const { ObjectId } = require('mongodb');
 const db = require('../lib/db');
 const consts = require('../lib/consts');
 const searchApplyTask = util.promisify(require('../lib/tasks/search-apply'));
+const clearFolderTask = util.promisify(require('../lib/tasks/clear-folder'));
 
 const createMessageIdCursor = (messageIds, filter, checkFilter) => {
     const boundedFilter = filter.$and && filter.$and.length === 2 && filter.$and[1]._id && filter.$and[1]._id.$lte;
@@ -562,6 +563,39 @@ describe('Search apply task', function () {
             }
 
             expect(attempted).to.deep.equal([1, 2, 3]);
+        });
+    }
+});
+
+describe('Background deletion', function () {
+    for (const [name, run] of [['clear-folder', clearFolderTask], ['search-apply', searchApplyTask]]) {
+        it(`fails ${name} when the archive time lookup fails`, async () => {
+            const user = new ObjectId();
+            const mailbox = new ObjectId();
+            const message = { _id: new ObjectId(), user, mailbox, uid: 1, flags: [] };
+            const failure = new Error('Archive time lookup timed out');
+            const originalDatabase = db.database;
+            const messages = [message];
+            db.database = {
+                collection: () => ({
+                    find(filter) {
+                        if (name === 'search-apply') {
+                            return createMessageIdCursor([message._id], filter, () => {});
+                        }
+                        return { sort: () => ({ next: async () => messages.shift(), close: async () => {} }) };
+                    },
+                    findOne: async () => message
+                })
+            };
+
+            try {
+                const data = { user, mailbox, q: 'after:2025-01-01', action: { delete: true } };
+                const messageHandler = { getArchiveTime: () => Promise.reject(failure) };
+                const error = await run({ _id: new ObjectId() }, data, { messageHandler }).catch(err => err);
+                expect(error).to.equal(failure);
+            } finally {
+                db.database = originalDatabase;
+            }
         });
     }
 });
