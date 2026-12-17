@@ -192,4 +192,17 @@ describe('API TOTP', function () {
         expect(authResponse.body.twoFactorNonce).to.not.exist;
         expect(authResponse.body.totpNonce).to.not.exist;
     });
+
+    it('rejects a pending MCP login after an administrator requires a password change', async () => {
+        const login = await server
+            .post('/authenticate')
+            .send({ username: `totpnonceuser${RUN}`, password: 'totpsecretvalue', scope: 'mcp', token: true })
+            .expect(200);
+        await server.put(`/users/${user}`).send({ requirePasswordChange: true }).expect(200);
+        const result = await server
+            .post(`/users/${user}/2fa/totp/check`)
+            .send({ token: speakeasy.totp({ secret: seed, encoding: 'base32' }), totpNonce: login.body.totpNonce })
+            .expect(403);
+        expect(result.body.code).to.equal('InvalidTotpNonce');
+    });
 });

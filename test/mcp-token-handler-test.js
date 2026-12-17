@@ -181,6 +181,13 @@ describe('MCP token handler', () => {
         expect(fixture.tokens.entries[0].expires.getTime()).to.equal(expires.getTime());
     });
 
+    it('refuses to issue MCP credentials while a password change is required', async () => {
+        let { handler, user, tokens } = createFixture({ user: { requirePasswordChange: true } });
+        await expectCode(handler.create(user._id, { description: 'Personal MCP token' }), 'PasswordChangeRequired');
+        await expectCode(handler.createSession(user._id), 'PasswordChangeRequired');
+        expect(tokens.entries).to.have.lengthOf(0);
+    });
+
     it('reloads the token and user on every authentication and rate-limits last-use writes in MongoDB', async () => {
         let fixture = createFixture();
         let created = await fixture.handler.create(fixture.user._id, { description: 'Client' });
