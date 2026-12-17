@@ -209,25 +209,33 @@ describe('Scoped MCP token exchange', function () {
         expect(await db.redis.ttl(secondKey)).to.be.greaterThan(100000);
     });
 
-    it('should 401 a session that outlived the absolute lifetime', async () => {
+    it('should renew the idle TTL past the default absolute lifetime when tokenLifetime is infinite', async () => {
         const master = await loginMaster(account);
         const session = await mintMcpSession(master.token);
         const sessionKey = McpTokenHandler.sessionKey(session.token);
 
-        // age the session past api.accessControl.tokenLifetime and re-sign, since the
-        // signature covers the creation time
-        const lifetime = config.api.accessControl.tokenLifetime || consts.ACCESS_TOKEN_MAX_LIFETIME;
         const data = await db.redis.hgetall(sessionKey);
-        data.created = Date.now() - (lifetime + 60) * 1000;
+        data.created = Date.now() - (consts.ACCESS_TOKEN_MAX_LIFETIME + 60) * 1000;
+        data.ttl = 120;
         data.s = McpTokenHandler.sessionSignature(session.token, data);
-        await db.redis.hset(sessionKey, 'created', data.created, 's', data.s);
+        await db.redis.multi().hset(sessionKey, 'created', data.created, 'ttl', data.ttl, 's', data.s).expire(sessionKey, 30).exec();
 
-        const response = await mcpCall(session.token, 'initialize');
-        expect(response.status).to.equal(401);
-        expect(response.headers.get('www-authenticate')).to.include('Bearer');
-        const body = await response.json();
-        expect(body.error.code).to.equal(-32001);
-        expect(await db.redis.ttl(sessionKey)).to.be.at.most(0);
+        const tokenLifetime = config.api.accessControl.tokenLifetime;
+        try {
+            config.api.accessControl.tokenLifetime = Infinity;
+            expect((await mcpCall(session.token, 'initialize')).status).to.equal(200);
+            expect(await db.redis.ttl(sessionKey)).to.be.within(31, data.ttl);
+
+            config.api.accessControl.tokenLifetime = undefined;
+            const response = await mcpCall(session.token, 'initialize');
+            expect(response.status).to.equal(401);
+            expect(response.headers.get('www-authenticate')).to.include('Bearer');
+            const body = await response.json();
+            expect(body.error.code).to.equal(-32001);
+            expect(await db.redis.ttl(sessionKey)).to.be.at.most(0);
+        } finally {
+            config.api.accessControl.tokenLifetime = tokenLifetime;
+        }
     });
 
     it('should DELETE /authenticate/mcp/:token expect success with any current master token of the same user', async () => {

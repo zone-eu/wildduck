@@ -22,7 +22,9 @@ secret = "a secret cat"
 # Generated access token TTL in seconds. Token TTL gets extended by this value every time the token is used. Defaults to 14 days
 #tokenTTL=1209600
 
-# Generated access token max lifetime in seconds. Defaults to 180 days
+# Maximum lifetime of generated API and interactive MCP access tokens in seconds. Defaults to 180 days.
+# Set tokenLifetime = inf to allow indefinite renewal while the token is in active use.
+# Tokens still expire after tokenTTL seconds of inactivity and can still be revoked.
 #tokenLifetime=15552000
 
 [roles]
