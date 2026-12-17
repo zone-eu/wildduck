@@ -53,7 +53,7 @@ jobs:
               id: pick
               run: |
                   set -euo pipefail
-                  TAG=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD)
+                  TAG=$(git describe --tags --abbrev=0 --match 'v[0-9]*' origin/master)
                   BRANCH="release-$(echo "${TAG#v}" | cut -d. -f1,2)"
                   git config user.name "github-actions[bot]"
                   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
