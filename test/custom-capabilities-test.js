@@ -41,6 +41,13 @@ describe('custom capabilities', () => {
         [capabilityRole]: record(capabilityRole, definition)
     });
 
+    it('validates every attribute glob even alongside a wildcard', () => {
+        for (const attributes of [['a..b'], ['*', 'a..b'], ['!a..b']]) {
+            expect(() => RoleHandler.validateGrants({ users: { 'read:any': attributes } })).to.throw().with.property('code', 'InputValidationError');
+        }
+        expect(() => RoleHandler.validateGrants({ users: { 'read:any': ['*', '!profile.secret'] } })).not.to.throw();
+    });
+
     it('retains resources and validates custom grant and restriction maps', () => {
         expect(RoleHandler.resourceGrants(definition)).to.deep.equal({ users: definition.users, messages: definition.messages, labels: definition.labels });
         expect(() => RoleHandler.validateGrants({ custom: { export: true, beta: false } })).not.to.throw();
