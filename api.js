@@ -707,6 +707,7 @@ function createApp(options = {}) {
 
             _http_route: path,
             _http_method: request.method,
+            _http_status: reply.statusCode,
             _user: request.user,
             _role: request.role,
 
