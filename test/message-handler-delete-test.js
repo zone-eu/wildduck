@@ -9,7 +9,31 @@ const crypto = require('crypto');
 const { expect } = require('chai');
 const { ObjectId } = require('mongodb');
 const db = require('../lib/db');
+const consts = require('../lib/consts');
 const MessageHandler = require('../lib/message-handler');
+
+describe('Archive retention lookup', function () {
+    it('uses the users query deadline when reading the per-user retention', async function () {
+        const user = new ObjectId();
+        const archiveTime = 60 * 1000;
+        const handler = {
+            users: {
+                collection(name) {
+                    expect(name).to.equal('users');
+                    return {
+                        async findOne(query, options) {
+                            expect(query).to.deep.equal({ _id: user });
+                            expect(options.maxTimeMS).to.equal(consts.DB_MAX_TIME_USERS);
+                            return { archiveTime };
+                        }
+                    };
+                }
+            }
+        };
+
+        expect(await MessageHandler.prototype.getArchiveTime.call(handler, user)).to.equal(archiveTime);
+    });
+});
 
 describe('Deleting a message', function () {
     this.timeout(30000);

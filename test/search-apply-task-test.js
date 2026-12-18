@@ -8,6 +8,7 @@ const { ObjectId } = require('mongodb');
 const db = require('../lib/db');
 const consts = require('../lib/consts');
 const searchApplyTask = util.promisify(require('../lib/tasks/search-apply'));
+const clearFolderTask = util.promisify(require('../lib/tasks/clear-folder'));
 
 const createMessageIdCursor = (messageIds, filter, checkFilter) => {
     const boundedFilter = filter.$and && filter.$and.length === 2 && filter.$and[1]._id && filter.$and[1]._id.$lte;
@@ -127,6 +128,7 @@ describe('Search apply task', function () {
         const mailbox = new ObjectId();
         const messageIds = Array.from({ length: 3000 }, () => new ObjectId());
         const deleted = [];
+        let archiveTimeLookups = 0;
 
         const originalUsers = db.users;
         const originalDatabase = db.database;
@@ -185,7 +187,14 @@ describe('Search apply task', function () {
                         async updateAsync() {
                             return 0;
                         },
+                        async getArchiveTime(archiveUser) {
+                            expect(archiveUser.equals(user)).to.equal(true);
+                            archiveTimeLookups++;
+                            return 0;
+                        },
                         async delAsync(options) {
+                            expect(options.archive).to.equal(true);
+                            expect(options.archiveTime).to.equal(0);
                             deleted.push(options.messageData._id);
                         }
                     }
@@ -197,6 +206,7 @@ describe('Search apply task', function () {
         }
 
         expect(deleted).to.deep.equal(messageIds);
+        expect(archiveTimeLookups).to.equal(1);
     });
 
     it('should apply updates and moves to all 3000 matched messages', async () => {
@@ -539,6 +549,9 @@ describe('Search apply task', function () {
                             async moveAsync(options) {
                                 return apply(options.messageQuery);
                             },
+                            async getArchiveTime() {
+                                return 60000;
+                            },
                             async delAsync(options) {
                                 return apply(options.messageData.uid);
                             }
@@ -550,6 +563,39 @@ describe('Search apply task', function () {
             }
 
             expect(attempted).to.deep.equal([1, 2, 3]);
+        });
+    }
+});
+
+describe('Background deletion', function () {
+    for (const [name, run] of [['clear-folder', clearFolderTask], ['search-apply', searchApplyTask]]) {
+        it(`fails ${name} when the archive time lookup fails`, async () => {
+            const user = new ObjectId();
+            const mailbox = new ObjectId();
+            const message = { _id: new ObjectId(), user, mailbox, uid: 1, flags: [] };
+            const failure = new Error('Archive time lookup timed out');
+            const originalDatabase = db.database;
+            const messages = [message];
+            db.database = {
+                collection: () => ({
+                    find(filter) {
+                        if (name === 'search-apply') {
+                            return createMessageIdCursor([message._id], filter, () => {});
+                        }
+                        return { sort: () => ({ next: async () => messages.shift(), close: async () => {} }) };
+                    },
+                    findOne: async () => message
+                })
+            };
+
+            try {
+                const data = { user, mailbox, q: 'after:2025-01-01', action: { delete: true } };
+                const messageHandler = { getArchiveTime: () => Promise.reject(failure) };
+                const error = await run({ _id: new ObjectId() }, data, { messageHandler }).catch(err => err);
+                expect(error).to.equal(failure);
+            } finally {
+                db.database = originalDatabase;
+            }
         });
     }
 });
