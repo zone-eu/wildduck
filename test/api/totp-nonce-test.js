@@ -8,6 +8,7 @@ const ObjectId = require('mongodb').ObjectId;
 const { Fido2Lib } = require('fido2-lib');
 const speakeasy = require('speakeasy');
 const config = require('@zone-eu/wild-config');
+const roles = require('../../lib/roles');
 
 const expect = chai.expect;
 chai.config.includeStack = true;
@@ -18,6 +19,18 @@ const totpRoutes = require('../../lib/api/2fa/totp');
 const UserHandler = require('../../lib/user-handler');
 const { compileRouteValidator } = require('../../lib/fastify/validation');
 require('../../lib/schemas/json-schemas'); // registers the shared wd:* schemas
+
+const userRoleUsers = {
+    collection() {
+        return {
+            async findOne() {
+                return { _id: 'user', name: 'user', permissions: config.api.roles.user, isSystem: true };
+            }
+        };
+    }
+};
+
+const getUserRole = () => roles.forUser('user', {}, userRoleUsers);
 
 // captures native fastify route registrations: server.route({method, url, config, handler})
 function routeCollector(routes) {
@@ -41,7 +54,7 @@ function getAuthenticateRoute(userHandler, mcpTokenHandler) {
 
 function getAuthRoute(userHandler, mcpTokenHandler, path, name) {
     const routes = [];
-    authRoutes({}, routeCollector(routes), userHandler, mcpTokenHandler);
+    authRoutes({ users: userRoleUsers }, routeCollector(routes), userHandler, mcpTokenHandler);
     return routes.find(route => route.spec.path === path && route.spec.name === name);
 }
 
@@ -257,7 +270,13 @@ describe('Authenticate Strict 2FA Handling', function () {
         expect(res.statusCode).to.equal(200);
         expect(res.body.token).to.not.exist;
         expect(res.body.totpNonce).to.equal(twoFactorNonce);
-        expect(pendingData).to.deep.equal({ methods: ['totp'], tokenRequested: true, tokenScope: 'mcp', mcpRole: 'mcp:write_partial', passwordChangeRequired: false });
+        expect(pendingData).to.deep.equal({
+            methods: ['totp'],
+            tokenRequested: true,
+            tokenScope: 'mcp',
+            mcpRole: 'mcp:write_partial',
+            passwordChangeRequired: false
+        });
     });
 
     it('should return a token and standalone TOTP nonce when strict2fa is disabled', async () => {
@@ -361,7 +380,7 @@ describe('Master token MCP exchange', function () {
             {
                 route: { spec: route.spec },
                 params: { scope: 'mcp', mcpRole: 'mcp:write_partial', sess, ip: '192.0.2.1' },
-                role: 'user',
+                role: await getUserRole(),
                 user: user.toString(),
                 accessToken: {
                     user: user.toString(),
@@ -439,7 +458,7 @@ describe('Master token MCP exchange', function () {
             {
                 route: { spec: route.spec },
                 params: { scope: 'mcp', sess: 'sess-123', ip: '192.0.2.1' },
-                role: 'user',
+                role: await getUserRole(),
                 user: user.toString(),
                 accessToken: {
                     user: user.toString(),
@@ -500,7 +519,7 @@ describe('Master token MCP exchange', function () {
             {
                 route: { spec: route.spec },
                 params: { scope: 'mcp' },
-                role: 'user',
+                role: await getUserRole(),
                 user: user.toString(),
                 accessToken: {
                     user: user.toString(),
@@ -539,7 +558,7 @@ describe('Master token MCP exchange', function () {
             {
                 route: { spec: route.spec },
                 params: { scope: 'mcp', token: tokenId },
-                role: 'user',
+                role: await getUserRole(),
                 user: user.toString(),
                 accessToken: { user: user.toString() },
                 validate: assertGranted
@@ -592,7 +611,7 @@ describe('Master token MCP exchange', function () {
             {
                 route: { spec: route.spec },
                 params: { scope: 'mcp', token: tokenId, sess: 'sess-123', ip: '192.0.2.1' },
-                role: 'user',
+                role: await getUserRole(),
                 user: user.toString(),
                 accessToken: { user: user.toString() },
                 validate: assertGranted
@@ -1147,21 +1166,26 @@ describe('Temporary Password With Pending 2FA', function () {
         let tokenOptions;
 
         const routes = [];
-        totpRoutes({}, routeCollector(routes), {
-            checkTotp: async () => ({
-                pending2fa: {
-                    tokenRequested: true,
-                    tokenScope: 'mcp',
-                    mcpRole: 'mcp:write_partial',
-                    passwordChangeRequired: true
+        totpRoutes(
+            {},
+            routeCollector(routes),
+            {
+                checkTotp: async () => ({
+                    pending2fa: {
+                        tokenRequested: true,
+                        tokenScope: 'mcp',
+                        mcpRole: 'mcp:write_partial',
+                        passwordChangeRequired: true
+                    }
+                })
+            },
+            {
+                createSession: async (authUser, options) => {
+                    tokenOptions = options;
+                    return crypto.randomBytes(20).toString('hex');
                 }
-            }),
-        }, {
-            createSession: async (authUser, options) => {
-                tokenOptions = options;
-                return crypto.randomBytes(20).toString('hex');
             }
-        });
+        );
         const route = routes.find(route => route.spec.name === 'validateTOTPToken');
 
         const res = getResponse();
@@ -1212,17 +1236,22 @@ describe('MCP role validation and WebAuthn completion', () => {
         let user = new ObjectId();
         let issued;
         let routes = [];
-        webauthnRoutes({}, routeCollector(routes), {
-            webauthnAssertAuthentication: async () => ({
-                authenticated: true,
-                pending2fa: { tokenRequested: true, tokenScope: 'mcp', mcpRole: 'mcp:write_partial' }
-            })
-        }, {
-            createSession: async (authUser, data) => {
-                issued = data;
-                return 'mcp-session';
+        webauthnRoutes(
+            {},
+            routeCollector(routes),
+            {
+                webauthnAssertAuthentication: async () => ({
+                    authenticated: true,
+                    pending2fa: { tokenRequested: true, tokenScope: 'mcp', mcpRole: 'mcp:write_partial' }
+                })
+            },
+            {
+                createSession: async (authUser, data) => {
+                    issued = data;
+                    return 'mcp-session';
+                }
             }
-        });
+        );
         let route = routes.find(entry => entry.spec.name === 'assertWebAuthN');
         let res = getResponse();
         await route.handler({ params: { user: user.toString() }, role: 'root', validate: assertGranted }, res);

@@ -80,6 +80,12 @@ describe('MCP token routes', () => {
     async function attemptCreate({ actor = owner, target = actor, role = 'root', body = {} }) {
         const created = [];
         const route = getCreateRoute({
+            users: {
+                collection(name) {
+                    expect(name).to.equal('users');
+                    return { findOne: async () => ({}) };
+                }
+            },
             async create(userId, values) {
                 created.push({ userId: userId.toString(), values });
                 return { id: 'token-id', role: values.role };
