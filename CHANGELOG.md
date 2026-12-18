@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.57.0](https://github.com/zone-eu/wildduck/compare/v1.56.1...v1.57.0) (2026-12-18)
+
+
+### Features
+
+* ZMS-131: Dynamic roles and permissions ([#1269](https://github.com/zone-eu/wildduck/issues/1269)) ([950e1ea](https://github.com/zone-eu/wildduck/commit/950e1ea85066d8e79d9f7449d3d6936456bc3ddd))
+* ZMS-132: Add most deployment-wide limits to per-user settings ([#1267](https://github.com/zone-eu/wildduck/issues/1267)) ([21e5717](https://github.com/zone-eu/wildduck/commit/21e5717714ea4a2fdcab98052744b83ed1560a94))
+* ZMS-147: Add archiveTime setting on users ([#1288](https://github.com/zone-eu/wildduck/issues/1288)) ([e6e940f](https://github.com/zone-eu/wildduck/commit/e6e940ff358a5a374e96b43b2f0af6d017953ad6))
+
+
+### Bug Fixes
+
+* allow for unlimited auth token for mcp too ([#1287](https://github.com/zone-eu/wildduck/issues/1287)) ([e5738ef](https://github.com/zone-eu/wildduck/commit/e5738efe6f6ecdda35816c6fb31f7895968e1e01))
+* **deps-dev:** bump cross-spawn from 7.0.6 to 7.1.2 ([#1279](https://github.com/zone-eu/wildduck/issues/1279)) ([8b0ca66](https://github.com/zone-eu/wildduck/commit/8b0ca6607b4876aaced7a906383c42d8e6e9f99d))
+* **elasticsearch:** verify the ElasticSearch TLS certificate by default ([#1278](https://github.com/zone-eu/wildduck/issues/1278)) ([ef032b3](https://github.com/zone-eu/wildduck/commit/ef032b37cc6e648734804b61c05ea3ceb439f572))
+* ZMS-149: Add http res code logging to gelf ([#1289](https://github.com/zone-eu/wildduck/issues/1289)) ([550641c](https://github.com/zone-eu/wildduck/commit/550641c89d4c6d951a4d0e92b6927f1383e3fc99))
+
 ## [1.56.1](https://github.com/zone-eu/wildduck/compare/v1.56.0...v1.56.1) (2026-12-11)
 
 
