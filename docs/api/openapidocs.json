@@ -13951,6 +13951,16 @@
                                         "default": "master",
                                         "description": "Required scope. One of master, imap, smtp, pop3, mcp"
                                     },
+                                    "mcpRole": {
+                                        "type": "string",
+                                        "enum": [
+                                            "mcp:read",
+                                            "mcp:write_partial",
+                                            "mcp:write",
+                                            "mcp:send"
+                                        ],
+                                        "description": "MCP access level (mcp scope only). Defaults to mcp:read."
+                                    },
                                     "appId": {
                                         "type": "string",
                                         "minLength": 1,
@@ -14151,7 +14161,7 @@
                 "tags": [
                     "Authentication"
                 ],
-                "description": "Invalidates the API or MCP access token used for this request. Without a token, nothing happens.",
+                "description": "Invalidates the API access token used for this request. MCP credentials cannot use this endpoint. Without a token, nothing happens.",
                 "responses": {
                     "200": {
                         "description": "Success",
@@ -14190,6 +14200,16 @@
                             "schema": {
                                 "type": "object",
                                 "properties": {
+                                    "mcpRole": {
+                                        "type": "string",
+                                        "enum": [
+                                            "mcp:read",
+                                            "mcp:write_partial",
+                                            "mcp:write",
+                                            "mcp:send"
+                                        ],
+                                        "description": "MCP access level (mcp scope only). Defaults to mcp:read."
+                                    },
                                     "sess": {
                                         "type": "string",
                                         "minLength": 1,
@@ -18240,7 +18260,7 @@
                 "tags": [
                     "MCPAccessTokens"
                 ],
-                "description": "Creates a read-only MCP personal access token. The plaintext token is returned only by this response.",
+                "description": "Creates an MCP personal access token with an explicit access level (read-only by default). The plaintext token is returned only by this response.",
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -18262,10 +18282,13 @@
                                     "role": {
                                         "type": "string",
                                         "enum": [
-                                            "mcp:read"
+                                            "mcp:read",
+                                            "mcp:write_partial",
+                                            "mcp:write",
+                                            "mcp:send"
                                         ],
                                         "default": "mcp:read",
-                                        "description": "Access level to grant. Only the read level exists today."
+                                        "description": "Access level: mcp:read (default), mcp:write_partial, mcp:write (mail and address changes), or mcp:send (writes plus draft submission and forwarding)."
                                     }
                                 },
                                 "required": [
@@ -18330,9 +18353,12 @@
                                         "role": {
                                             "type": "string",
                                             "enum": [
-                                                "mcp:read"
+                                                "mcp:read",
+                                                "mcp:write_partial",
+                                                "mcp:write",
+                                                "mcp:send"
                                             ],
-                                            "description": "Access level of the token. Only the read level exists today; treat this as an open set."
+                                            "description": "Access level of the token. Defaults to read-only. Existing credentials retain their stored level."
                                         },
                                         "audience": {
                                             "type": "string",
@@ -18447,9 +18473,12 @@
                                                     "role": {
                                                         "type": "string",
                                                         "enum": [
-                                                            "mcp:read"
+                                                            "mcp:read",
+                                                            "mcp:write_partial",
+                                                            "mcp:write",
+                                                            "mcp:send"
                                                         ],
-                                                        "description": "Access level of the token. Only the read level exists today; treat this as an open set."
+                                                        "description": "Access level of the token. Defaults to read-only. Existing credentials retain their stored level."
                                                     },
                                                     "audience": {
                                                         "type": "string",
@@ -19256,7 +19285,7 @@
         },
         {
             "name": "MCPAccessTokens",
-            "description": "Read-only personal access tokens for the MCP (Model Context Protocol) server."
+            "description": "Personal access tokens with explicit read, partial-write, write, or send access for the MCP (Model Context Protocol) server."
         },
         {
             "name": "PushSubscriptions",
