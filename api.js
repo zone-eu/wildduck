@@ -72,6 +72,7 @@ const webhooksRoutes = require('./lib/api/webhooks');
 const settingsRoutes = require('./lib/api/settings');
 const healthRoutes = require('./lib/api/health');
 const pushsubscriptionsRoutes = require('./lib/api/pushsubscriptions');
+const rolesRoutes = require('./lib/api/roles');
 const mcpTokensRoutes = require('./lib/api/mcp-tokens');
 const { SettingsHandler } = require('./lib/settings-handler');
 const McpTokenHandler = require('./lib/mcp-token-handler');
@@ -306,6 +307,7 @@ function createApp(options = {}) {
     };
 
     const app = buildServer();
+    app.addHook('onReady', async () => roles.initialize());
 
     // named route registry, served by the test-only /api-methods route and
     // used by the test overview generator
@@ -436,7 +438,7 @@ function createApp(options = {}) {
         if (config.api.accessToken) {
             tokenRequired = true;
             if (config.api.accessToken === accessToken) {
-                request.role = 'root';
+                request.role = await roles.forUser('root');
                 request.user = 'root';
                 return;
             }
@@ -474,11 +476,14 @@ function createApp(options = {}) {
                 // Every MCP token holder reaches this listener from the same socket, so a budget
                 // here would also let one of them spend everyone else's.
                 authenticated = await mcpTokenHandler.authenticate(bearerToken);
-            } catch {
+                request.role = authenticated.roleSnapshot;
+            } catch (err) {
+                if (err.responseCode >= 500) {
+                    throw err;
+                }
                 return fail();
             }
 
-            request.role = authenticated.role;
             request.user = authenticated.user._id.toString();
 
             if (mcpRoute.resource) {
@@ -516,7 +521,7 @@ function createApp(options = {}) {
                     throw err;
                 }
 
-                if (tokenData && tokenData.user && tokenData.role && config.api.roles[tokenData.role]) {
+                if (tokenData && tokenData.user && tokenData.role) {
                     let signData;
                     if ('authVersion' in tokenData) {
                         // cast value to number
@@ -625,13 +630,14 @@ function createApp(options = {}) {
                         return fail();
                     }
 
+                    let userData;
                     if (/^[0-9a-f]{24}$/i.test(request.user)) {
                         let tokenAuthVersion = Number(tokenData.authVersion) || 0;
-                        let userData = await db.users.collection('users').findOne(
+                        userData = await db.users.collection('users').findOne(
                             {
                                 _id: new ObjectId(request.user)
                             },
-                            { projection: { authVersion: true, disabled: true, suspended: true } }
+                            { projection: { authVersion: true, disabled: true, suspended: true, role: true, permissions: true } }
                         );
                         let userAuthVersion = Number(userData && userData.authVersion) || 0;
                         if (!userData || tokenAuthVersion < userAuthVersion) {
@@ -644,6 +650,15 @@ function createApp(options = {}) {
                         }
                     }
 
+                    try {
+                        request.role = await roles.forUser(tokenData.role, userData);
+                    } catch (err) {
+                        if (err.responseCode >= 500) {
+                            // a failed lookup says nothing about the token, the client must not discard it
+                            throw err;
+                        }
+                        return fail();
+                    }
                     // pass
                     return;
                 }
@@ -656,7 +671,7 @@ function createApp(options = {}) {
         }
 
         // allow all
-        request.role = 'root';
+        request.role = await roles.forUser('root');
         request.user = 'root';
     });
 
@@ -709,7 +724,7 @@ function createApp(options = {}) {
             _http_method: request.method,
             _http_status: reply.statusCode,
             _user: request.user,
-            _role: request.role,
+            _role: request.role && String(request.role),
 
             _api_response: body.success ? 'success' : 'fail',
 
@@ -881,6 +896,7 @@ function createApp(options = {}) {
         settingsRoutes(db, app, settingsHandler);
         healthRoutes(db, app, loggelf);
         mcpTokensRoutes(app, mcpTokenHandler);
+        rolesRoutes(db, app);
     });
 
     if (process.env.NODE_ENV === 'test') {
