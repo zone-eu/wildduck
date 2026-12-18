@@ -16,6 +16,7 @@ describe('Role delegation', () => {
         },
         user: { messages: { 'read:any': ['id'] } },
         privileged: { messages: { 'read:any': ['*'] } },
+        nested: { messages: { 'read:any': ['*', '!internal.secret'] } },
         administrator: { rolegrants: { 'update:any': ['*'] } }
     };
     const users = {
@@ -74,6 +75,14 @@ describe('Role delegation', () => {
         }
     });
 
+    it('accepts a candidate exclusion that hides a parent of the caller exclusion', async () => {
+        const role = await roles.forUser('nested', {}, users);
+        expect(roles.canGrant(role, { messages: { 'read:any': ['*', '!internal'] } })).to.equal(true);
+        expect(roles.canGrant(role, { messages: { 'read:any': ['*', '!*'] } })).to.equal(true);
+        expect(roles.canGrant(role, { messages: { 'read:any': ['*', '!internal.other'] } })).to.equal(false);
+        expect(roles.canGrant(role, { messages: { 'read:any': ['*.*', '!other'] } })).to.equal(false);
+    });
+
     it('uses caller restrictions for both resource grants and custom capabilities', async () => {
         const role = await context({ messages: { read: false }, custom: { export: false } });
         for (const permissions of [{ messages: { 'read:own': ['id'] } }, { custom: { export: true } }]) {
@@ -123,6 +132,23 @@ describe('Role delegation', () => {
         const filtered = { role: 'privileged', name: 'Allowed name' };
         await roles.validatePolicyWrite(request(role), filtered, { users, user });
         expect(filtered).to.deep.equal({ name: 'Allowed name' });
+    });
+
+    it('rejects replacing a stored role the caller could not assign', async () => {
+        const privilegedUsers = {
+            collection(name) {
+                return {
+                    async findOne(query) {
+                        return name === 'users' ? { _id: query._id, role: 'privileged' } : users.collection(name).findOne(query);
+                    }
+                };
+            }
+        };
+        const req = request(await context());
+        for (const policy of [{ role: 'user' }, { role: null }, { role: 'delegate' }]) {
+            await assert.rejects(roles.validatePolicyWrite(req, policy, { users: privilegedUsers, user: new ObjectId() }), { code: 'MissingPrivileges' });
+        }
+        await roles.validatePolicyWrite(req, { role: 'user' }, { users, user });
     });
 
     it('checks assignments, default resets and restriction removal against the caller ceiling', async () => {

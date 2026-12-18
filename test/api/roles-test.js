@@ -76,26 +76,27 @@ describe('Roles API', function () {
         users.push(user);
         const path = `/users/${user}`;
         const password = { password: 'Replacement-password-123', allowUnsafe: true };
+        const credentialRoutes = [
+            ['PUT', '', password],
+            ['PUT', '', { password: false }],
+            ['PUT', '', { disable2fa: true }],
+            ['PUT', '', { require2faEnabled: false }],
+            ['POST', '/password/reset', {}],
+            ['POST', '/asps', { description: 'test' }],
+            ['POST', '/mcp-tokens', { description: 'test' }],
+            ['DELETE', '/2fa'],
+            ['PUT', '/2fa/custom', {}],
+            ['DELETE', '/2fa/custom'],
+            ['POST', '/2fa/totp/setup', { issuer: 'WildDuck' }],
+            ['POST', '/2fa/totp/enable', { token: '123456' }],
+            ['DELETE', '/2fa/totp'],
+            ['POST', '/2fa/webauthn/registration-challenge', { description: 'test', origin: 'https://example.com' }],
+            ['POST', '/2fa/webauthn/registration-attestation', { challenge: 'aa', rawId: 'aa', clientDataJSON: 'aa', attestationObject: 'aa' }],
+            ['DELETE', `/2fa/webauthn/credentials/${new ObjectId()}`]
+        ];
         for (const role of ['manager', 'webmail']) {
             const { accessToken } = await createToken(role);
-            for (const [method, suffix, payload] of [
-                ['PUT', '', password],
-                ['PUT', '', { password: false }],
-                ['PUT', '', { disable2fa: true }],
-                ['PUT', '', { require2faEnabled: false }],
-                ['POST', '/password/reset', {}],
-                ['POST', '/asps', { description: 'test' }],
-                ['POST', '/mcp-tokens', { description: 'test' }],
-                ['DELETE', '/2fa'],
-                ['PUT', '/2fa/custom', {}],
-                ['DELETE', '/2fa/custom'],
-                ['POST', '/2fa/totp/setup', { issuer: 'WildDuck' }],
-                ['POST', '/2fa/totp/enable', { token: '123456' }],
-                ['DELETE', '/2fa/totp'],
-                ['POST', '/2fa/webauthn/registration-challenge', { description: 'test', origin: 'https://example.com' }],
-                ['POST', '/2fa/webauthn/registration-attestation', { challenge: 'aa', rawId: 'aa', clientDataJSON: 'aa', attestationObject: 'aa' }],
-                ['DELETE', `/2fa/webauthn/credentials/${new ObjectId()}`]
-            ]) {
+            for (const [method, suffix, payload] of credentialRoutes) {
                 const response = await request(method, path + suffix, accessToken, payload);
                 expect(response.statusCode, `${role} ${method} ${suffix} ${response.body}`).to.equal(403);
                 expect(response.json().code).to.equal('MissingPrivileges');
@@ -118,6 +119,11 @@ describe('Roles API', function () {
             const { accessToken } = await createToken(role);
             const response = await request('PUT', path, accessToken, { ...password, password: password.password + role });
             expect(response.statusCode).to.equal(200, response.body);
+            // the same routes that were refused above now pass the permission checks
+            for (const [method, suffix, payload] of credentialRoutes) {
+                const allowed = await request(method, path + suffix, accessToken, payload);
+                expect(allowed.statusCode, `${role} ${method} ${suffix} ${allowed.body}`).to.not.equal(403);
+            }
         }
     });
 

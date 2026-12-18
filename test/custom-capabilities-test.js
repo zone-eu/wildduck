@@ -43,7 +43,9 @@ describe('custom capabilities', () => {
 
     it('validates every attribute glob even alongside a wildcard', () => {
         for (const attributes of [['a..b'], ['*', 'a..b'], ['!a..b']]) {
-            expect(() => RoleHandler.validateGrants({ users: { 'read:any': attributes } })).to.throw().with.property('code', 'InputValidationError');
+            expect(() => RoleHandler.validateGrants({ users: { 'read:any': attributes } }))
+                .to.throw()
+                .with.property('code', 'InputValidationError');
         }
         expect(() => RoleHandler.validateGrants({ users: { 'read:any': ['*', '!profile.secret'] } })).not.to.throw();
     });
