@@ -586,7 +586,8 @@ describe('Read-only MCP service', function () {
         // request just by prepending an address.
         await request(server, { headers: { ...bearer, 'X-Forwarded-For': '9.9.9.9, 198.51.100.7' }, body: {} });
         await request(server, { headers: { ...bearer, 'X-Forwarded-For': '198.51.100.8' }, body: {} });
-        expect(started.dependencies.addresses).to.deep.equal(['198.51.100.7', '198.51.100.8']);
+        await request(server, { headers: { ...bearer, 'X-Forwarded-For': '9.9.9.9, invalid' }, body: {} });
+        expect(started.dependencies.addresses).to.deep.equal(['198.51.100.7', '198.51.100.8', '127.0.0.1']);
 
         await closeServer(server);
         let untrusted = await startMcp(false, { trustProxy: false });

@@ -2,6 +2,7 @@
 
 const http = require('http');
 const https = require('https');
+const { isIP } = require('net');
 const tls = require('tls');
 const config = require('@zone-eu/wild-config');
 const log = require('npmlog');
@@ -300,12 +301,9 @@ function remoteAddress(req, options) {
     if (options.trustProxy) {
         let forwarded = req.headers['x-forwarded-for'];
         if (typeof forwarded === 'string' && forwarded) {
-            let entries = forwarded
-                .split(',')
-                .map(entry => entry.trim())
-                .filter(entry => entry);
-            if (entries.length) {
-                return entries[entries.length - 1];
+            const address = forwarded.slice(forwarded.lastIndexOf(',') + 1).trim();
+            if (address && !address.includes('%') && isIP(address)) {
+                return address;
             }
         }
     }
@@ -471,9 +469,10 @@ function createRequestListener(options, dependencies) {
         }
 
         let token = McpTokenHandler.getBearerToken(req.headers.authorization);
+        const ip = remoteAddress(req, options);
         let authenticated;
         try {
-            authenticated = await dependencies.tokenHandler.authenticate(token, { ip: remoteAddress(req, options) });
+            authenticated = await dependencies.tokenHandler.authenticate(token, { ip });
             metrics.recordAuthAttempt('mcp', MCP_TOKEN_AUDIENCE, 'success');
         } catch (err) {
             if (err && err.code === 'RateLimitedError') {
@@ -500,6 +499,7 @@ function createRequestListener(options, dependencies) {
             );
         }
 
+        authenticated.ip = ip;
         req.auth = {
             token: authenticated.tokenId.toString(),
             clientId: 'wildduck-mcp-pat',

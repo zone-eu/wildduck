@@ -9,10 +9,11 @@ const LABEL = '507f1f77bcf86cd799439013';
 const QUEUE = '1234567890abcdef12';
 const ACTION = { READ: 'read', WRITE: 'write', DESTRUCTIVE: 'destructive', SEND: 'send' };
 
-function setup() {
+function setup(ip) {
     const tools = new Map();
     const calls = [];
     const reader = {
+        ip,
         async mailboxId(reference) {
             calls.push(['mailboxId', reference]);
 
@@ -195,7 +196,8 @@ describe('MCP message operations', () => {
     });
 
     it('marks submission, forwarding and delivery rescheduling as sends', async () => {
-        const { invoke, tools, calls } = setup();
+        const ip = '2001:db8::7';
+        const { invoke, tools, calls } = setup(ip);
         const sendTime = '2027-01-01T10:00:00Z';
 
         await invoke('send_draft', { mailbox: 'Drafts', message: 3, sendTime });
@@ -203,7 +205,7 @@ describe('MCP message operations', () => {
         await invoke('update_outbound_message', { queueId: QUEUE, sendTime });
 
         expect(calls.filter(call => call[0] !== 'mailboxId')).to.deep.equal([
-            ['post', `/mailboxes/${MAILBOX}/messages/3/submit`, { sendTime }],
+            ['post', `/mailboxes/${MAILBOX}/messages/3/submit`, { sendTime, ip }],
             ['post', `/mailboxes/${MAILBOX}/messages/7/forward`, { addresses: ['alice@example.com'] }],
             ['put', `/outbound/${QUEUE}`, { sendTime }]
         ]);
@@ -212,7 +214,9 @@ describe('MCP message operations', () => {
             expect(tools.get(name).action).to.equal(ACTION.SEND);
         }
 
-        expect(tools.get('send_draft').config.inputSchema.safeParse({ mailbox: 'Drafts', message: 3, deleteFiles: true }).success).to.equal(false);
+        const sendSchema = tools.get('send_draft').config.inputSchema;
+        expect(sendSchema.safeParse({ mailbox: 'Drafts', message: 3, deleteFiles: true }).success).to.equal(false);
+        expect(sendSchema.safeParse({ mailbox: 'Drafts', message: 3, ip }).success).to.equal(false);
         expect(tools.get('update_outbound_message').config.inputSchema.safeParse({ queueId: '../../submit', sendTime }).success).to.equal(false);
     });
 
