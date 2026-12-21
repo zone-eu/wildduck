@@ -359,6 +359,10 @@ function createApp(options = {}) {
             return;
         }
 
+        if (request.params.user !== request.user) {
+            return reply.code(403).send({ error: 'MCP credentials can only access their own account', code: 'MissingPrivileges' });
+        }
+
         const name = String(request.routeOptions.config.name || '').toLowerCase();
         // Validation can promote inherited action fields into the normalized params.
         // Check again after conversion, before any handler can persist a forwarding rule.

@@ -475,6 +475,40 @@ describe('MCP service integration', function () {
         }
     });
 
+    it('confines MCP reads and writes to the token owner even with persisted any grants', async () => {
+        const username = `mcpother${new ObjectId()}`;
+        const otherUser = await api('POST', '/users', {
+            username,
+            password: 'Secret123Secret',
+            address: `${username}@example.com`
+        });
+        const roles = db.users.collection('roles');
+        const role = { _id: 'mcp:write' };
+        const { permissions } = await roles.findOne(role);
+        const headers = { Authorization: `Bearer ${fullWriteToken.token}`, 'Content-Type': 'application/json' };
+        const request = (target, method, body) =>
+            fetch(`${API}/users/${target}/mailboxes`, { method, headers, body: body && JSON.stringify(body) });
+
+        try {
+            await roles.updateOne(role, { $set: { 'permissions.mailboxes.read:any': ['*'], 'permissions.mailboxes.create:any': ['*'] } });
+
+            const ownRead = await request('me', 'GET');
+            expect(ownRead.status).to.equal(200);
+            expect((await ownRead.json()).results.some(mailbox => mailbox.path === 'INBOX')).to.equal(true);
+            const ownWrite = await request(user.id.toUpperCase(), 'POST', { path: `Dynamic-${new ObjectId()}` });
+            expect(ownWrite.status).to.equal(200);
+
+            for (const [method, body] of [['GET'], ['POST', { path: 'Cross/User' }]]) {
+                const response = await request(otherUser.id, method, body);
+                expect(response.status, method).to.equal(403);
+                expect((await response.json()).code).to.equal('MissingPrivileges');
+            }
+        } finally {
+            await roles.updateOne(role, { $set: { 'permissions.mailboxes': permissions.mailboxes } });
+            await api('DELETE', `/users/${otherUser.id}`);
+        }
+    });
+
     it('reads the account and its mailboxes', async () => {
         let account = await client.callTool({ name: 'get_account', arguments: {} });
         expect(account.isError).to.not.equal(true);
