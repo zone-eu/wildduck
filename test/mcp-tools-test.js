@@ -301,6 +301,25 @@ describe('MCP tools', () => {
         expect(result.content[0].text).to.not.include('password');
     });
 
+    it('reports when send_draft is called for a non-draft message', async () => {
+        const { tools } = register(
+            createReader({
+                role: 'mcp:send',
+                async post() {
+                    throw Object.assign(new Error('This message is not a draft'), { code: 'MessageNotDraft' });
+                }
+            })
+        );
+
+        const tool = tools.get('send_draft');
+        const result = await tool.handler(tool.config.inputSchema.parse({ mailbox: 'INBOX', message: 1 }));
+
+        expect(result).to.deep.equal({
+            content: [{ type: 'text', text: 'MessageNotDraft: This message is not a draft' }],
+            isError: true
+        });
+    });
+
     it('returns expected creation errors with a bounded message', async () => {
         let err = new Error('x'.repeat(1000));
         err.code = 'ALREADYEXISTS';

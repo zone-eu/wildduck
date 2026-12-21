@@ -379,12 +379,13 @@ function createApp(options = {}) {
             }
         }
 
-        if (
-            permission &&
-            (permission.attributes.length !== 1 || permission.attributes[0] !== '*') &&
-            !util.isDeepStrictEqual(request.params, roles.filterFields(permission, request.params))
-        ) {
-            return reply.code(403).send({ error: 'MCP cannot write excluded attributes', code: 'MissingPrivileges' });
+        if (permission && (permission.attributes.length !== 1 || permission.attributes[0] !== '*')) {
+            const writeParams = { ...request.params };
+            // The account selector has already passed the ownership check.
+            delete writeParams.user;
+            if (!util.isDeepStrictEqual(writeParams, roles.filterFields(permission, writeParams))) {
+                return reply.code(403).send({ error: 'MCP cannot write excluded attributes', code: 'MissingPrivileges' });
+            }
         }
     });
 

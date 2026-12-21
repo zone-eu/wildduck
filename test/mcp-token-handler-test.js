@@ -118,7 +118,7 @@ function createFixture(options = {}) {
             if (query._id === options.missingRole) {
                 return null;
             }
-            for (const [name, permissions] of Object.entries(roleDefinitions)) {
+            for (const [name, permissions] of Object.entries({ ...roleDefinitions, ...options.roles })) {
                 if (query._id === name) {
                     return {
                         _id: name,
@@ -221,6 +221,56 @@ describe('MCP token handler', () => {
         expect(listed).to.have.length(1);
         expect(listed[0]).to.include({ id: created.id, description: 'Codex', role: 'mcp:read', audience: 'mcp' });
         expect(listed[0]).not.to.have.any.keys('hash', 'token', 'user', 'authVersion');
+    });
+
+    it('combines personal token grants with role grants and applies account denials on the next request', async () => {
+        const fixture = createFixture();
+        const permissions = { labels: { 'read:own': ['metaData'], 'create:own': ['name'] } };
+        const personal = await fixture.handler.create(fixture.user._id, { description: 'Label client', permissions });
+        const [listed] = await fixture.handler.list(fixture.user._id);
+        expect(listed.permissions).to.deep.equal(permissions);
+
+        const checkToken = async () => roles.can((await fixture.handler.authenticate(personal.token)).roleSnapshot);
+        let access = await checkToken();
+        expect(access.readOwn('labels').filter({ id: 'id', metaData: {}, hidden: true })).to.deep.equal({ id: 'id', metaData: {} });
+        expect(access.createOwn('labels').attributes).to.deep.equal(['name']);
+        expect(access.deleteOwn('labels').granted).to.equal(false);
+
+        fixture.user.permissions = { labels: { create: false } };
+        access = await checkToken();
+        expect(access.createOwn('labels').granted).to.equal(false);
+        expect(access.readOwn('labels').granted).to.equal(true);
+        await expectCode(fixture.handler.create(fixture.user._id, { description: 'Denied grant', permissions }), 'MissingPrivileges');
+    });
+
+    it('keeps a personal token usable when the account denies an operation in its custom role', async () => {
+        const custom = {
+            labels: { 'create:own': ['*'] },
+            mailboxes: { 'read:own': ['*'] },
+            custom: { mcpToken: true }
+        };
+        const fixture = createFixture({
+            user: { role: 'owner', permissions: { labels: { create: false } } },
+            roles: { owner: custom, 'custom-mcp': custom }
+        });
+        const personal = await fixture.handler.create(fixture.user._id, { description: 'Custom role', role: 'custom-mcp' });
+        const checkToken = async () => roles.can((await fixture.handler.authenticate(personal.token)).roleSnapshot);
+        let access = await checkToken();
+        expect(access.readOwn('mailboxes').granted).to.equal(true);
+        expect(access.createOwn('labels').granted).to.equal(false);
+
+        fixture.user.permissions = {};
+        access = await checkToken();
+        expect(access.createOwn('labels').granted).to.equal(true);
+    });
+
+    it('rejects personal grants beyond the issuer, outside MCP, or outside own scope', async () => {
+        const fixture = createFixture();
+        const issuerRole = await roles.forUser('user', { permissions: { labels: { create: false } } }, fixture.database);
+        const create = (permissions, issuerRole) => fixture.handler.create(fixture.user._id, { description: 'Client', permissions, issuerRole });
+        await expectCode(create({ labels: { 'create:own': ['name'] } }, issuerRole), 'MissingPrivileges');
+        await expectCode(create({ labels: { 'create:any': ['name'] } }), 'InputValidationError');
+        await expectCode(create({ mcptokens: { 'create:own': ['*'] } }), 'InputValidationError');
     });
 
     it('requires a description and accepts only future fixed expirations', async () => {

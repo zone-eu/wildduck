@@ -138,6 +138,14 @@ describe('MCP token routes', () => {
         }
     });
 
+    it('accepts additional MCP grants only on own-account creation', async () => {
+        const permissions = { labels: { 'create:own': ['name'] } };
+        const own = await attemptCreate({ role: 'user', body: { permissions } });
+        expect(own.reply.body.success).to.equal(true);
+        expect(own.created[0].values.permissions).to.deep.equal(permissions);
+        expectDenied(await attemptCreate({ target: other, role: 'manager', body: { permissions } }));
+    });
+
     it('requires createAny for a foreign account even when the requested role is read-only', async () => {
         const result = await attemptCreate({ actor: owner, target: other, role: 'user', body: { role: 'mcp:read' } });
         expectDenied(result);

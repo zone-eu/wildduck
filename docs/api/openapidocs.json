@@ -18277,6 +18277,21 @@
                                         "maxLength": 128,
                                         "default": "mcp:read",
                                         "description": "Built-in MCP role or an eligible custom role. Defaults to mcp:read."
+                                    },
+                                    "permissions": {
+                                        "type": "object",
+                                        "description": "Additional own-account MCP grants and their field allowlists.",
+                                        "additionalProperties": {
+                                            "type": "object",
+                                            "additionalProperties": {
+                                                "type": "array",
+                                                "items": {
+                                                    "type": "string",
+                                                    "minLength": 1,
+                                                    "maxLength": 256
+                                                }
+                                            }
+                                        }
                                     }
                                 },
                                 "required": [
@@ -18341,6 +18356,21 @@
                                         "role": {
                                             "type": "string",
                                             "description": "Persisted MCP role name."
+                                        },
+                                        "permissions": {
+                                            "type": "object",
+                                            "description": "Additional own-account MCP grants and their field allowlists.",
+                                            "additionalProperties": {
+                                                "type": "object",
+                                                "additionalProperties": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "string",
+                                                        "minLength": 1,
+                                                        "maxLength": 256
+                                                    }
+                                                }
+                                            }
                                         },
                                         "audience": {
                                             "type": "string",
@@ -18455,6 +18485,21 @@
                                                     "role": {
                                                         "type": "string",
                                                         "description": "Persisted MCP role name."
+                                                    },
+                                                    "permissions": {
+                                                        "type": "object",
+                                                        "description": "Additional own-account MCP grants and their field allowlists.",
+                                                        "additionalProperties": {
+                                                            "type": "object",
+                                                            "additionalProperties": {
+                                                                "type": "array",
+                                                                "items": {
+                                                                    "type": "string",
+                                                                    "minLength": 1,
+                                                                    "maxLength": 256
+                                                                }
+                                                            }
+                                                        }
                                                     },
                                                     "audience": {
                                                         "type": "string",

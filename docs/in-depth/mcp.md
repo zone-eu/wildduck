@@ -144,11 +144,13 @@ All four levels are defined in `config/roles.json` like every other role, includ
 
 Personal-token creation accepts a `role`. Direct login at `POST /authenticate` and master-token exchange at `POST /authenticate/mcp` accept `mcpRole`. Both fields accept built-in roles and eligible custom roles. Omitting either field selects `mcp:read`. Other login scopes reject `mcpRole`. The selected role survives TOTP and WebAuthn challenges. Existing credentials retain their stored roles.
 
+When you create a personal token for yourself, you can add grants with the optional `permissions` field. For example, `{"description":"Label client","permissions":{"labels":{"create:own":["name"]}}}` keeps the default read grants and adds label creation. The field accepts supported MCP resource operations with own scope and explicit field allowlists. The account and issuer must both be allowed to delegate the added grants. The creation and listing responses include any stored token grants. Account denials still block the affected operations on every request.
+
 ### Custom MCP roles
 
 Set `permissions.custom.mcpToken` to `true` when you create a [custom role](roles.md#managing-custom-roles) for MCP tokens. Add the resource operations and field allowlists that the client needs. For example, a role with `mailboxes.read:own` can list mailboxes. Adding `mailboxes.create:own` also enables mailbox creation.
 
-The account's assigned role must cover every grant and capability in the custom role. For personal tokens and master-token exchange over REST, the caller's effective role must also cover those grants. MCP resolves the persisted role on each request. Editing a role changes available tools and API access for existing tokens. A deleted role, a role that loses MCP eligibility, or a role that exceeds the account's current grants stops authenticating.
+The account's assigned role must cover the grants and capabilities used by the token. For personal tokens and master-token exchange over REST, the caller's effective role must also cover those grants. For personal tokens, account denials remove the affected operations from the delegation check and from the token's access. MCP resolves the persisted role on each request. Editing a role changes available tools and API access for existing tokens. A token stops authenticating if its role is deleted, loses MCP eligibility, or still grants access beyond the account's current permissions after the applicable checks.
 
 Set `permissions.custom.mcpSend` to `true` to permit sending operations, then grant the matching message operation. Draft submission and forwarding require `messages.create:own`. Rescheduling requires `messages.update:own`. All tokens remain bound to their own account and to the supported MCP routes.
 

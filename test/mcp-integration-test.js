@@ -59,6 +59,7 @@ describe('MCP service integration', function () {
     let writeToken;
     let fullWriteToken;
     let sendToken;
+    let masterToken;
     let uid;
 
     // Every request that presents the MCP credential goes through here, so the account it is
@@ -111,16 +112,16 @@ describe('MCP service integration', function () {
             unseen: true
         });
 
-        const login = await api('POST', '/authenticate', { username, password: 'Secret123Secret', token: true });
+        ({ token: masterToken } = await api('POST', '/authenticate', { username, password: 'Secret123Secret', token: true }));
         token = await api('POST', `/users/${user.id}/mcp-tokens`, { description: 'integration' });
         writeToken = await api(
             'POST',
             `/users/${user.id}/mcp-tokens`,
             { description: 'write integration', role: 'mcp:write_partial' },
-            login.token
+            masterToken
         );
-        fullWriteToken = await api('POST', `/users/${user.id}/mcp-tokens`, { description: 'full write integration', role: 'mcp:write' }, login.token);
-        sendToken = await api('POST', `/users/${user.id}/mcp-tokens`, { description: 'send integration', role: 'mcp:send' }, login.token);
+        fullWriteToken = await api('POST', `/users/${user.id}/mcp-tokens`, { description: 'full write integration', role: 'mcp:write' }, masterToken);
+        sendToken = await api('POST', `/users/${user.id}/mcp-tokens`, { description: 'send integration', role: 'mcp:send' }, masterToken);
 
         server = await new Promise((resolve, reject) =>
             mcp.start(
@@ -626,6 +627,29 @@ describe('MCP service integration', function () {
             }
             await Promise.all([roleName, ownerRole, ordinaryRole].map(name => api('DELETE', `/roles/${name}`).catch(() => false)));
         }
+    });
+
+    it('creates labels with the fields granted to a personal MCP token', async () => {
+        const personal = await api(
+            'POST',
+            `/users/${user.id}/mcp-tokens`,
+            { description: 'Label name grant', role: 'mcp:read', permissions: { labels: { 'create:own': ['name'] } } },
+            masterToken
+        );
+        const createLabel = body =>
+            authedWith(personal.token, '/labels', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+
+        const allowed = await createLabel({ name: `MCP name ${new ObjectId()}` });
+        expect(allowed.status).to.equal(200);
+        expect(await allowed.json()).to.include({ success: true });
+
+        const denied = await createLabel({ name: `MCP metadata ${new ObjectId()}`, metaData: { private: true } });
+        expect(denied.status).to.equal(403);
+        expect((await denied.json()).code).to.equal('MissingPrivileges');
     });
 
     it('reads the account and its mailboxes', async () => {
