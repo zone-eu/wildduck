@@ -2,6 +2,7 @@
 
 const chai = require('chai');
 const { z } = require('zod');
+const { McpReader } = require('../lib/mcp-api-client');
 const { registerResourceTools } = require('../lib/mcp-resource-tools');
 
 const expect = chai.expect;
@@ -12,12 +13,16 @@ function setup() {
     const calls = [];
 
     const reader = {
+        resolveMailbox: McpReader.prototype.resolveMailbox,
         async mailboxId(reference) {
             calls.push(['mailboxId', reference]);
             return ID;
         },
         async get(path, query) {
             calls.push(['get', path, query]);
+            if (path === '/mailboxes/resolve' || path === `/mailboxes/${ID}`) {
+                return { success: true, path: 'INBOX' };
+            }
             return { success: true };
         },
         async post(path, body) {
@@ -87,11 +92,16 @@ describe('MCP resource tools', () => {
         ).to.equal(false);
     });
 
-    it('resolves mailbox references and uses only bound resource paths', async () => {
+    it('returns mailbox details without a response ID for both path and ID lookups', async () => {
         const { registered, calls } = setup();
-        await registered.get('get_mailbox').handler({ mailbox: 'INBOX' });
+        const getMailbox = registered.get('get_mailbox').handler;
 
-        expect(calls).to.deep.equal([['mailboxId', 'INBOX'], ['get', `/mailboxes/${ID}`, {}]]);
+        expect(await getMailbox({ mailbox: 'INBOX' })).to.deep.equal({ success: true, path: 'INBOX' });
+        expect(await getMailbox({ mailbox: ID })).to.deep.equal({ success: true, path: 'INBOX' });
+        expect(calls).to.deep.equal([
+            ['get', '/mailboxes/resolve', { path: 'INBOX' }],
+            ['get', `/mailboxes/${ID}`, {}]
+        ]);
     });
 
     it('omits unspecified update fields and restricts address register updates', async () => {

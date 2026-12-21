@@ -48,6 +48,11 @@ const SERVER_INSTRUCTIONS_SEND =
     'Filter forwarding targets are prohibited. Sending transmits mail externally. ' +
     'Use writes and sending only when explicitly requested by the user and review recipients and content.';
 
+const SERVER_INSTRUCTIONS_CUSTOM =
+    UNTRUSTED_MAIL_INSTRUCTIONS +
+    "The available tools reflect this credential's permissions for the authenticated account. Filter forwarding targets are prohibited. " +
+    'Use writes and sending only when explicitly requested by the user and review recipients and content.';
+
 const SERVER_INSTRUCTIONS = {
     'mcp:read': SERVER_INSTRUCTIONS_READ,
     'mcp:write_partial': SERVER_INSTRUCTIONS_PARTIAL,
@@ -318,23 +323,24 @@ function createProtocolHandler(options, dependencies) {
                 throw new Error('Missing authenticated MCP user');
             }
 
+            let { auth, token } = context.authInfo.extra;
             let server = new McpServer(
                 {
                     name: 'wildduck-mcp',
                     version: packageData.version
                 },
                 {
-                    instructions: SERVER_INSTRUCTIONS[context.authInfo.extra.auth.role] || SERVER_INSTRUCTIONS_READ
+                    instructions: Object.hasOwn(SERVER_INSTRUCTIONS, auth.role) ? SERVER_INSTRUCTIONS[auth.role] : SERVER_INSTRUCTIONS_CUSTOM
                 }
             );
 
-            let { auth, token } = context.authInfo.extra;
             let reader = dependencies.apiClient.bind(auth, token);
             let tokenId = context.authInfo.extra.tokenId;
 
             registerMcpTools(server, reader, {
                 maxResults: options.maxResults,
                 maxBodyChars: options.maxBodyChars,
+                roleSnapshot: auth.roleSnapshot,
 
                 // One budget per token, spent by every tool call. An agent working through a
                 // mailbox stays well under it; an agent stuck in a retry loop does not.

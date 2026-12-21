@@ -370,8 +370,20 @@ function createApp(options = {}) {
             return reply.code(403).send({ error: 'MCP cannot set filter forwarding targets', code: 'MissingPrivileges' });
         }
 
-        const permission = request.wdRequestFieldPermission;
-        if (permission && !util.isDeepStrictEqual(request.params, roles.filterFields(permission, request.params))) {
+        let permission = request.wdRequestFieldPermission;
+        const mcpRoute = MCP_ROUTES.get(name);
+        if (mcpRoute.deleteAction) {
+            permission = MCP_ROUTES.getPermission(request.role, mcpRoute, request.params);
+            if (!permission) {
+                return reply.code(403).send({ error: 'Not enough privileges', code: 'MissingPrivileges' });
+            }
+        }
+
+        if (
+            permission &&
+            (permission.attributes.length !== 1 || permission.attributes[0] !== '*') &&
+            !util.isDeepStrictEqual(request.params, roles.filterFields(permission, request.params))
+        ) {
             return reply.code(403).send({ error: 'MCP cannot write excluded attributes', code: 'MissingPrivileges' });
         }
     });
@@ -469,8 +481,7 @@ function createApp(options = {}) {
             }
         }
 
-        // Dedicated MCP tokens resolve to the access level stored on the token record, so what an
-        // agent may do is decided by config/roles.json like every other role. These are only ever
+        // Dedicated MCP tokens resolve to the persisted role named on the token record. These are only ever
         // presented by the MCP service over the private network. They are not API access tokens
         // and carry none of their privileges.
         //
@@ -506,10 +517,6 @@ function createApp(options = {}) {
                 return fail();
             }
 
-            if (mcpRoute.levels && !mcpRoute.levels.includes(authenticated.role)) {
-                return fail();
-            }
-
             request.wdMcpToken = true;
             request.role = authenticated.roleSnapshot;
             request.user = authenticated.user._id.toString();
@@ -517,14 +524,13 @@ function createApp(options = {}) {
             if (mcpRoute.resource) {
                 // Enforce the route grant before dispatch. Attribute allowlists apply to
                 // normalized writes and at the API exit for reads, including direct bearers.
-                let permission = roles.can(request.role)[mcpRoute.action || 'readOwn'](mcpRoute.resource);
-                if (!permission.granted) {
+                let permission = MCP_ROUTES.getPermission(request.role, mcpRoute);
+                if (!permission) {
                     return fail();
                 }
 
                 if (mcpRoute.action) {
-                    // Unrestricted grants need no copy/comparison of large message payloads.
-                    if (permission.attributes.length !== 1 || permission.attributes[0] !== '*') {
+                    if (!mcpRoute.deleteAction) {
                         request.wdRequestFieldPermission = permission;
                     }
                 } else {

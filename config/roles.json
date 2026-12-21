@@ -803,6 +803,10 @@
     },
 
     "mcp:send": {
+        "custom": {
+            "mcpSend": true
+        },
+
         "attachments": {
             "read:own": ["*"]
         },

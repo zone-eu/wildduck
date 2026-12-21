@@ -76,9 +76,9 @@ function buildParser(args, dependencies) {
                         type: 'string'
                     })
                     .option('role', {
-                        describe: 'MCP access level',
-                        choices: [...McpTokenHandler.MCP_TOKEN_ROLES],
-                        default: 'mcp:read'
+                        describe: 'Built-in MCP role or an eligible custom role',
+                        type: 'string',
+                        default: McpTokenHandler.MCP_TOKEN_ROLE
                     }),
             async argv => {
                 let handler = await connectHandler();

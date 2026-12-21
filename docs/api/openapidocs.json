@@ -13953,13 +13953,9 @@
                                     },
                                     "mcpRole": {
                                         "type": "string",
-                                        "enum": [
-                                            "mcp:read",
-                                            "mcp:write_partial",
-                                            "mcp:write",
-                                            "mcp:send"
-                                        ],
-                                        "description": "MCP access level (mcp scope only). Defaults to mcp:read."
+                                        "minLength": 1,
+                                        "maxLength": 128,
+                                        "description": "Built-in MCP role or an eligible custom role (mcp scope only). Defaults to mcp:read."
                                     },
                                     "appId": {
                                         "type": "string",
@@ -14202,13 +14198,9 @@
                                 "properties": {
                                     "mcpRole": {
                                         "type": "string",
-                                        "enum": [
-                                            "mcp:read",
-                                            "mcp:write_partial",
-                                            "mcp:write",
-                                            "mcp:send"
-                                        ],
-                                        "description": "MCP access level (mcp scope only). Defaults to mcp:read."
+                                        "minLength": 1,
+                                        "maxLength": 128,
+                                        "description": "Built-in MCP role or an eligible custom role (mcp scope only). Defaults to mcp:read."
                                     },
                                     "sess": {
                                         "type": "string",
@@ -18281,14 +18273,10 @@
                                     },
                                     "role": {
                                         "type": "string",
-                                        "enum": [
-                                            "mcp:read",
-                                            "mcp:write_partial",
-                                            "mcp:write",
-                                            "mcp:send"
-                                        ],
+                                        "minLength": 1,
+                                        "maxLength": 128,
                                         "default": "mcp:read",
-                                        "description": "Access level: mcp:read (default), mcp:write_partial, mcp:write (mail and address changes), or mcp:send (writes plus draft submission and forwarding)."
+                                        "description": "Built-in MCP role or an eligible custom role. Defaults to mcp:read."
                                     }
                                 },
                                 "required": [
@@ -18352,13 +18340,7 @@
                                         },
                                         "role": {
                                             "type": "string",
-                                            "enum": [
-                                                "mcp:read",
-                                                "mcp:write_partial",
-                                                "mcp:write",
-                                                "mcp:send"
-                                            ],
-                                            "description": "Access level of the token. Defaults to read-only. Existing credentials retain their stored level."
+                                            "description": "Persisted MCP role name."
                                         },
                                         "audience": {
                                             "type": "string",
@@ -18472,13 +18454,7 @@
                                                     },
                                                     "role": {
                                                         "type": "string",
-                                                        "enum": [
-                                                            "mcp:read",
-                                                            "mcp:write_partial",
-                                                            "mcp:write",
-                                                            "mcp:send"
-                                                        ],
-                                                        "description": "Access level of the token. Defaults to read-only. Existing credentials retain their stored level."
+                                                        "description": "Persisted MCP role name."
                                                     },
                                                     "audience": {
                                                         "type": "string",

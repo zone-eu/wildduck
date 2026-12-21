@@ -34,21 +34,6 @@ describe('MCP token CLI', () => {
         expect(connections).to.equal(0);
     });
 
-    it('rejects an unsupported role before connecting', async () => {
-        let connections = 0;
-        let parser = buildParser(['create', 'alice', '--description', 'Client', '--role', 'mcp:full'], {
-            connect: async () => connections++
-        });
-        let thrown;
-        try {
-            await parser.parseAsync();
-        } catch (err) {
-            thrown = err;
-        }
-        expect(thrown).to.be.instanceOf(Error);
-        expect(connections).to.equal(0);
-    });
-
     it('runs create, list, and revoke through the same direct handler interface', async () => {
         const userId = '507f191e810c19729de860ea';
         const tokenId = '507f1f77bcf86cd799439011';
@@ -74,7 +59,7 @@ describe('MCP token CLI', () => {
         let dependencies = { connect: async () => handler, print: value => output.push(value) };
 
         await buildParser(['create', 'alice@example.com', '--description', 'Codex', '--expires', '2027-01-01T00:00:00Z'], dependencies).parseAsync();
-        await buildParser(['create', 'alice@example.com', '--description', 'Writer', '--role', 'mcp:write_partial'], dependencies).parseAsync();
+        await buildParser(['create', 'alice@example.com', '--description', 'Writer', '--role', 'mailbox-assistant'], dependencies).parseAsync();
         await buildParser(['list', 'alice'], dependencies).parseAsync();
         await buildParser(['revoke', userId, tokenId], dependencies).parseAsync();
 
@@ -82,7 +67,7 @@ describe('MCP token CLI', () => {
             ['resolveUser', 'alice@example.com'],
             ['create', userId, { description: 'Codex', expires: '2027-01-01T00:00:00Z', role: 'mcp:read' }],
             ['resolveUser', 'alice@example.com'],
-            ['create', userId, { description: 'Writer', expires: undefined, role: 'mcp:write_partial' }],
+            ['create', userId, { description: 'Writer', expires: undefined, role: 'mailbox-assistant' }],
             ['resolveUser', 'alice'],
             ['list', userId],
             ['resolveUser', userId],

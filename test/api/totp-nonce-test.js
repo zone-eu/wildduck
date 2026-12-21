@@ -229,24 +229,32 @@ describe('Authenticate Strict 2FA Handling', function () {
         const user = new ObjectId();
         const twoFactorNonce = crypto.randomBytes(20).toString('hex');
         let pendingData;
-        const route = getAuthenticateRoute({
-            asyncAuthenticate: async () => [
-                {
-                    user,
-                    username: 'mcptotpuser',
-                    address: 'mcptotpuser@example.com',
-                    scope: 'mcp',
-                    require2fa: ['totp'],
-                    require2faEnabled: true,
-                    requirePasswordChange: false
-                },
-                user
-            ],
-            generatePending2faNonce: async (authUser, data) => {
-                pendingData = data;
-                return twoFactorNonce;
+        const route = getAuthenticateRoute(
+            {
+                asyncAuthenticate: async () => [
+                    {
+                        user,
+                        username: 'mcptotpuser',
+                        address: 'mcptotpuser@example.com',
+                        scope: 'mcp',
+                        require2fa: ['totp'],
+                        require2faEnabled: true,
+                        requirePasswordChange: false
+                    },
+                    user
+                ],
+                generatePending2faNonce: async (authUser, data) => {
+                    pendingData = data;
+                    return twoFactorNonce;
+                }
+            },
+            {
+                validateRole: async (role, account) => {
+                    expect(role).to.equal('mailbox-assistant');
+                    expect(account.user).to.equal(user);
+                }
             }
-        });
+        );
 
         const res = getResponse();
         await route.handler(
@@ -258,7 +266,7 @@ describe('Authenticate Strict 2FA Handling', function () {
                     username: 'mcptotpuser',
                     password: 'mcpsecret',
                     scope: 'mcp',
-                    mcpRole: 'mcp:write_partial',
+                    mcpRole: 'mailbox-assistant',
                     token: true
                 },
                 role: 'root',
@@ -274,7 +282,7 @@ describe('Authenticate Strict 2FA Handling', function () {
             methods: ['totp'],
             tokenRequested: true,
             tokenScope: 'mcp',
-            mcpRole: 'mcp:write_partial',
+            mcpRole: 'mailbox-assistant',
             passwordChangeRequired: false
         });
     });
@@ -353,6 +361,7 @@ describe('Master token MCP exchange', function () {
     it('mints an independent MCP session after MFA assurance', async () => {
         let mintedFor;
         let mintedData;
+        const issuerRole = await getUserRole();
         const sess = crypto.randomBytes(20).toString('hex');
         const route = getAuthRoute(
             {
@@ -380,7 +389,7 @@ describe('Master token MCP exchange', function () {
             {
                 route: { spec: route.spec },
                 params: { scope: 'mcp', mcpRole: 'mcp:write_partial', sess, ip: '192.0.2.1' },
-                role: await getUserRole(),
+                role: issuerRole,
                 user: user.toString(),
                 accessToken: {
                     user: user.toString(),
@@ -397,7 +406,7 @@ describe('Master token MCP exchange', function () {
 
         expect(res.statusCode).to.equal(200);
         expect(mintedFor).to.equal(user.toString());
-        expect(mintedData).to.deep.equal({ mcpRole: 'mcp:write_partial', sess, ip: '192.0.2.1' });
+        expect(mintedData).to.deep.equal({ mcpRole: 'mcp:write_partial', issuerRole, sess, ip: '192.0.2.1' });
         expect(res.body).to.deep.equal({
             success: true,
             scope: 'mcp',
@@ -1222,8 +1231,9 @@ describe('MCP role validation and WebAuthn completion', () => {
             let route = getAuthRoute({}, {}, path, name);
             let validate = compileRouteValidator(route.spec.validationObjs);
             expect(validate({ ...base, scope: 'mcp', mcpRole: 'mcp:write_partial' }).error).to.not.exist;
+            expect(validate({ ...base, scope: 'mcp', mcpRole: 'mailbox-assistant' }).error).to.not.exist;
             for (let params of [
-                { scope: 'mcp', mcpRole: 'mcp:full' },
+                { scope: 'mcp', mcpRole: '' },
                 { scope: 'master', mcpRole: 'mcp:read' },
                 { scope: 'imap', mcpRole: 'mcp:write_partial' }
             ]) {
@@ -1242,7 +1252,7 @@ describe('MCP role validation and WebAuthn completion', () => {
             {
                 webauthnAssertAuthentication: async () => ({
                     authenticated: true,
-                    pending2fa: { tokenRequested: true, tokenScope: 'mcp', mcpRole: 'mcp:write_partial' }
+                    pending2fa: { tokenRequested: true, tokenScope: 'mcp', mcpRole: 'mailbox-assistant' }
                 })
             },
             {
@@ -1257,6 +1267,6 @@ describe('MCP role validation and WebAuthn completion', () => {
         await route.handler({ params: { user: user.toString() }, role: 'root', validate: assertGranted }, res);
         expect(res.statusCode).to.equal(200);
         expect(res.body.token).to.equal('mcp-session');
-        expect(issued).to.include({ mcpRole: 'mcp:write_partial', mfaVerified: true });
+        expect(issued).to.include({ mcpRole: 'mailbox-assistant', mfaVerified: true });
     });
 });

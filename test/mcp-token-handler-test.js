@@ -115,6 +115,9 @@ function createFixture(options = {}) {
     };
     const roleCollection = {
         async findOne(query) {
+            if (query._id === options.missingRole) {
+                return null;
+            }
             for (const [name, permissions] of Object.entries(roleDefinitions)) {
                 if (query._id === name) {
                     return {
@@ -471,6 +474,22 @@ describe('MCP token handler', () => {
         // the level on the record is what authentication resolves, not a constant
         let authenticated = await fixture.handler.authenticate(created.token);
         expect(authenticated.role).to.equal('mcp:read');
+    });
+
+    it('rejects personal tokens and signed sessions when their built-in role is missing', async () => {
+        const fixture = createFixture({ missingRole: 'mcp:read' });
+        let sessionWrites = 0;
+        fixture.handler.redis = {
+            multi() {
+                sessionWrites++;
+                throw new Error('Unexpected Redis write');
+            }
+        };
+
+        await expectCode(fixture.handler.createSession(fixture.user._id), 'InputValidationError');
+        await expectCode(fixture.handler.create(fixture.user._id, { description: 'Codex' }), 'InputValidationError');
+        expect(sessionWrites).to.equal(0);
+        expect(fixture.tokens.entries).to.have.lengthOf(0);
     });
 
     it('preserves the opt-in role on personal tokens and signed sessions', async () => {

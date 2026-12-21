@@ -509,6 +509,125 @@ describe('MCP service integration', function () {
         }
     });
 
+    it('uses custom role grants for personal and scoped tokens and reloads them on existing credentials', async () => {
+        const suffix = new ObjectId().toString();
+        const roleName = `mcp-custom-${suffix}`;
+        const ownerRole = `mcp-owner-${suffix}`;
+        const ordinaryRole = `ordinary-${suffix}`;
+        const permissions = {
+            mailboxes: { 'read:own': ['*'], 'create:own': ['*'] },
+            messages: { 'create:own': ['*'] },
+            custom: { mcpToken: true }
+        };
+        const login = { username: `mcpdynamic${suffix}`, password: 'Secret123Secret', token: true };
+        const request = (method, path, body, bearer) =>
+            fetch(API + path, {
+                method,
+                headers: { 'Content-Type': 'application/json', ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}) },
+                body: body && JSON.stringify(body)
+            });
+        const toolNames = async bearer => {
+            const connected = await connectClient(bearer);
+            try {
+                return (await connected.listTools()).tools.map(tool => tool.name);
+            } finally {
+                await connected.close();
+            }
+        };
+
+        let account;
+        let limitedIssuer;
+        try {
+            await api('POST', '/roles', { name: roleName, permissions });
+            await api('POST', '/roles', {
+                name: ordinaryRole,
+                permissions: { mailboxes: permissions.mailboxes, mcptokens: { 'create:own': ['*'] } }
+            });
+            await api('POST', '/roles', {
+                name: ownerRole,
+                permissions: {
+                    ...permissions,
+                    messages: { ...permissions.messages, 'delete:own': ['*'] },
+                    custom: { mcpToken: true, mcpSend: true },
+                    authentication: { 'create:own': ['*'] },
+                    mcptokens: { 'create:own': ['*'], 'read:own': ['*'] }
+                }
+            });
+            account = await api('POST', '/users', { username: login.username, password: login.password, role: ownerRole });
+            const { token: master } = await api('POST', '/authenticate', login);
+            const tokenPath = `/users/${account.id}/mcp-tokens`;
+            const mailboxPath = `/users/${account.id}/mailboxes`;
+            const notEligible = await request('POST', tokenPath, { description: 'Ordinary role', role: ordinaryRole }, master);
+            expect(notEligible.status).to.equal(400);
+            limitedIssuer = await createRoleToken(ordinaryRole, account.id);
+            const cannotDelegate = await request('POST', tokenPath, { description: 'Custom role', role: roleName }, limitedIssuer.accessToken);
+            expect(cannotDelegate.status).to.equal(403);
+            expect((await cannotDelegate.json()).code).to.equal('MissingPrivileges');
+
+            const direct = await api('POST', '/authenticate', { ...login, scope: 'mcp', mcpRole: roleName });
+            const scoped = await api('POST', '/authenticate/mcp', { mcpRole: roleName }, master);
+            const personal = await api('POST', tokenPath, { description: 'Custom role', role: roleName }, master);
+            expect(personal.role).to.equal(roleName);
+            expect((await api('GET', tokenPath, undefined, master)).results.some(token => token.role === roleName)).to.equal(true);
+
+            for (const { token: bearer } of [direct, scoped, personal]) {
+                expect(await toolNames(bearer)).to.have.members(['list_mailboxes', 'get_mailbox', 'create_mailbox', 'upload_message', 'create_draft']);
+                expect((await request('GET', mailboxPath, undefined, bearer)).status).to.equal(200);
+            }
+            const sendPath = `${mailboxPath}/${new ObjectId()}/messages/2147483647/submit`;
+            expect((await request('POST', sendPath, {}, personal.token)).status).to.equal(403);
+
+            const updated = {
+                ...permissions,
+                mailboxes: { 'read:own': ['*'] },
+                custom: { mcpToken: true, mcpSend: true }
+            };
+            await api('PUT', `/roles/${roleName}`, { permissions: updated });
+            const names = await toolNames(personal.token);
+            expect(names).to.include('send_draft');
+            expect(names).to.not.include('create_mailbox');
+            expect((await request('POST', mailboxPath, { path: 'Denied' }, personal.token)).status).to.equal(403);
+            expect([400, 404]).to.include((await request('POST', sendPath, {}, personal.token)).status);
+
+            const searchPath = `/users/${account.id}/search`;
+            await api('PUT', `/roles/${roleName}`, {
+                permissions: { ...updated, mailboxes: { 'read:own': ['path'] }, messages: { 'delete:own': ['*'] } }
+            });
+            const searchClient = await connectClient(personal.token);
+            try {
+                const listing = await searchClient.callTool({ name: 'list_mailboxes', arguments: {} });
+                expect(listing.isError).to.not.equal(true);
+                const inbox = listing.structuredContent.mailboxes.find(mailbox => mailbox.path === 'INBOX');
+                expect(inbox).to.deep.equal({ path: 'INBOX' });
+
+                expect((await searchClient.listTools()).tools.map(tool => tool.name)).to.include('apply_message_search');
+                const search = { subject: 'Unmatched MCP regression subject' };
+                const result = await searchClient.callTool({ name: 'apply_message_search', arguments: { search, action: { delete: true } } });
+                expect(result.structuredContent).to.include({ success: true });
+                const update = await request('POST', searchPath, { ...search, action: { flagged: true } }, personal.token);
+                expect(update.status).to.equal(403);
+                expect((await update.json()).code).to.equal('MissingPrivileges');
+            } finally {
+                await searchClient.close();
+            }
+
+            await api('PUT', `/roles/${roleName}`, { permissions: { ...updated, mailboxes: { 'read:any': ['*'] } } });
+            const tooBroad = await request('POST', '/authenticate/mcp', { mcpRole: roleName }, master);
+            expect(tooBroad.status).to.equal(403);
+            expect((await tooBroad.json()).code).to.equal('MissingPrivileges');
+            expect((await request('GET', mailboxPath, undefined, scoped.token)).status).to.equal(403);
+
+            await api('DELETE', `/roles/${roleName}`);
+            expect((await request('GET', mailboxPath, undefined, personal.token)).status).to.equal(403);
+        } finally {
+            await deleteRoleToken(limitedIssuer?.tokenHash);
+            if (account) {
+                await api('DELETE', `/users/${account.id}`);
+            }
+            await Promise.all([roleName, ownerRole, ordinaryRole].map(name => api('DELETE', `/roles/${name}`).catch(() => false)));
+        }
+    });
+
     it('reads the account and its mailboxes', async () => {
         let account = await client.callTool({ name: 'get_account', arguments: {} });
         expect(account.isError).to.not.equal(true);
