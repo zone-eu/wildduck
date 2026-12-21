@@ -24,6 +24,7 @@
 const chai = require('chai');
 const AccessControl = require('accesscontrol');
 const config = require('@zone-eu/wild-config');
+const { resourceGrants } = require('../../lib/role-handler');
 const { buildApp } = require('./_inprocess');
 const { createFixtures } = require('./_fixtures');
 const { createRoleToken, deleteRoleToken } = require('./_helpers');
@@ -31,16 +32,16 @@ const { createRandom, buildRequest, toInject, routeKey } = require('./_route-req
 
 const expect = chai.expect;
 
-const ac = new AccessControl();
-ac.setGrants(config.api.roles);
+const grantsByRole = Object.fromEntries(Object.entries(config.api.roles).map(([role, definition]) => [role, resourceGrants(definition)]));
+const ac = new AccessControl(grantsByRole);
 
 // roles whose tokens belong to a user account, the others are issued to "root"
 const USER_SCOPED_ROLES = ['user', 'webmail', 'mcp:read'];
 
 // roles that only hold :own grants: their tokens must never see another account.
 // webmail holds :any grants, it is a service role that acts for every account
-const TENANT_ROLES = Object.keys(config.api.roles).filter(role =>
-    Object.values(config.api.roles[role]).every(grants => Object.keys(grants).every(grant => grant.endsWith(':own')))
+const TENANT_ROLES = Object.keys(grantsByRole).filter(role =>
+    Object.values(grantsByRole[role]).every(grants => Object.keys(grants).every(grant => grant.endsWith(':own')))
 );
 
 // routes that serve only tokens issued at login, whatever the grants of the role
