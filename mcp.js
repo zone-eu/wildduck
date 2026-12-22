@@ -33,18 +33,19 @@ const SERVER_INSTRUCTIONS_READ =
 
 const SERVER_INSTRUCTIONS_PARTIAL =
     UNTRUSTED_MAIL_INSTRUCTIONS +
-    'It can create incoming mail filters, create mailboxes, and update vacation autoreply settings. Filter forwarding targets are prohibited. ' +
+    "This server provides read access to the authenticated user's WildDuck mail account. " +
+    'It can also create incoming mail filters, create mailboxes, and update vacation autoreply settings. Filter forwarding targets are prohibited. ' +
     'Use writes only when explicitly requested by the user and review their effects.';
 
 const SERVER_INSTRUCTIONS_WRITE =
     UNTRUSTED_MAIL_INSTRUCTIONS +
-    "It can manage the authenticated user's messages, drafts, labels, mailboxes, filters, addresses and autoreply. " +
+    "This server can manage the authenticated user's messages, drafts, labels, mailboxes, filters, addresses and autoreply. " +
     'It cannot submit or forward messages or set filter forwarding targets. Writes may delete mail or affect future incoming mail; ' +
     'autoreplies can send automatic replies. Use writes only when explicitly requested by the user.';
 
 const SERVER_INSTRUCTIONS_SEND =
     UNTRUSTED_MAIL_INSTRUCTIONS +
-    'It can manage mail and addresses, submit stored drafts, forward stored messages, and reschedule queued delivery. ' +
+    "This server can manage the authenticated user's mail and addresses, submit stored drafts, forward stored messages, and reschedule queued delivery. " +
     'Filter forwarding targets are prohibited. Sending transmits mail externally. ' +
     'Use writes and sending only when explicitly requested by the user and review recipients and content.';
 
@@ -650,6 +651,3 @@ module.exports.createRequestListener = createRequestListener;
 module.exports.createServer = createServer;
 module.exports.start = start;
 module.exports.drainUnusedBody = drainUnusedBody;
-module.exports.SERVER_INSTRUCTIONS = SERVER_INSTRUCTIONS_READ;
-module.exports.SERVER_INSTRUCTIONS_READ = SERVER_INSTRUCTIONS_READ;
-module.exports.SERVER_INSTRUCTIONS_WRITE = SERVER_INSTRUCTIONS_WRITE;

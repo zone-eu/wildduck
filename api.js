@@ -80,6 +80,11 @@ const roles = require('./lib/roles');
 
 const MCP_ROUTES = require('./lib/mcp-access');
 
+// MCP credentials may not set filter forwarding targets: forwarding would send mail without the send grant
+const MCP_FILTER_ROUTES = new Set(['createfilter', 'updatefilter']);
+const mcpRouteName = request => String(request.routeOptions.config.name || '').toLowerCase();
+const rejectFilterTargets = reply => reply.code(403).send({ error: 'MCP cannot set filter forwarding targets', code: 'MissingPrivileges' });
+
 // logged param values are truncated to 128 chars, so there is no point in
 // rendering more than that per nested value
 const INSPECT_OPTIONS = { depth: 3, maxStringLength: 160, maxArrayLength: 20, breakLength: Infinity };
@@ -346,11 +351,10 @@ function createApp(options = {}) {
             return;
         }
 
-        const name = String(request.routeOptions.config.name || '').toLowerCase();
         // Reject targets before defaults/empty-value conversion, in every input carrier.
         const hasTargets = [request.params, request.query, request.body].some(values => values && values.action && Object.hasOwn(values.action, 'targets'));
-        if (['createfilter', 'updatefilter'].includes(name) && hasTargets) {
-            return reply.code(403).send({ error: 'MCP cannot set filter forwarding targets', code: 'MissingPrivileges' });
+        if (MCP_FILTER_ROUTES.has(mcpRouteName(request)) && hasTargets) {
+            return rejectFilterTargets(reply);
         }
     });
 
@@ -363,11 +367,11 @@ function createApp(options = {}) {
             return reply.code(403).send({ error: 'MCP credentials can only access their own account', code: 'MissingPrivileges' });
         }
 
-        const name = String(request.routeOptions.config.name || '').toLowerCase();
+        const name = mcpRouteName(request);
         // Validation can promote inherited action fields into the normalized params.
         // Check again after conversion, before any handler can persist a forwarding rule.
-        if (['createfilter', 'updatefilter'].includes(name) && request.params.action && 'targets' in request.params.action) {
-            return reply.code(403).send({ error: 'MCP cannot set filter forwarding targets', code: 'MissingPrivileges' });
+        if (MCP_FILTER_ROUTES.has(name) && request.params.action && 'targets' in request.params.action) {
+            return rejectFilterTargets(reply);
         }
 
         let permission = request.wdRequestFieldPermission;
