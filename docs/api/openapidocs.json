@@ -13951,6 +13951,12 @@
                                         "default": "master",
                                         "description": "Required scope. One of master, imap, smtp, pop3, mcp"
                                     },
+                                    "mcpRole": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 128,
+                                        "description": "MCP role whose permissions are saved at token issuance (mcp scope only). Defaults to mcp:read."
+                                    },
                                     "appId": {
                                         "type": "string",
                                         "minLength": 1,
@@ -14151,7 +14157,7 @@
                 "tags": [
                     "Authentication"
                 ],
-                "description": "Invalidates the API or MCP access token used for this request. Without a token, nothing happens.",
+                "description": "Invalidates the API access token used for this request. MCP credentials cannot use this endpoint. Without a token, nothing happens.",
                 "responses": {
                     "200": {
                         "description": "Success",
@@ -14190,6 +14196,12 @@
                             "schema": {
                                 "type": "object",
                                 "properties": {
+                                    "mcpRole": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 128,
+                                        "description": "MCP role whose permissions are saved at token issuance (mcp scope only). Defaults to mcp:read."
+                                    },
                                     "sess": {
                                         "type": "string",
                                         "minLength": 1,
@@ -18240,7 +18252,7 @@
                 "tags": [
                     "MCPAccessTokens"
                 ],
-                "description": "Creates a read-only MCP personal access token. The plaintext token is returned only by this response.",
+                "description": "Creates an MCP personal access token using a role, explicit permissions, or their intersection. The plaintext token is returned only by this response.",
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -18261,15 +18273,48 @@
                                     },
                                     "role": {
                                         "type": "string",
-                                        "enum": [
-                                            "mcp:read"
-                                        ],
-                                        "default": "mcp:read",
-                                        "description": "Access level to grant. Only the read level exists today."
+                                        "minLength": 1,
+                                        "maxLength": 128,
+                                        "description": "Built-in MCP role or an eligible custom role used at issuance."
+                                    },
+                                    "permissions": {
+                                        "type": "object",
+                                        "description": "Requested own-account MCP grants and field allowlists. When a role is provided, only grants allowed by both are issued.",
+                                        "additionalProperties": {
+                                            "type": "object",
+                                            "additionalProperties": {
+                                                "type": "array",
+                                                "items": {
+                                                    "type": "string",
+                                                    "minLength": 1,
+                                                    "maxLength": 256
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "mcpSend": {
+                                        "type": "boolean",
+                                        "description": "Request MCP sending capability. The token also needs the matching message grants."
                                     }
                                 },
                                 "required": [
                                     "description"
+                                ],
+                                "allOf": [
+                                    {
+                                        "anyOf": [
+                                            {
+                                                "required": [
+                                                    "role"
+                                                ]
+                                            },
+                                            {
+                                                "required": [
+                                                    "permissions"
+                                                ]
+                                            }
+                                        ]
+                                    }
                                 ]
                             }
                         }
@@ -18329,10 +18374,26 @@
                                         },
                                         "role": {
                                             "type": "string",
-                                            "enum": [
-                                                "mcp:read"
-                                            ],
-                                            "description": "Access level of the token. Only the read level exists today; treat this as an open set."
+                                            "description": "MCP role used at creation, when specified."
+                                        },
+                                        "permissions": {
+                                            "type": "object",
+                                            "description": "Own-account MCP grants saved at issuance.",
+                                            "additionalProperties": {
+                                                "type": "object",
+                                                "additionalProperties": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "string",
+                                                        "minLength": 1,
+                                                        "maxLength": 256
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        "mcpSend": {
+                                            "type": "boolean",
+                                            "description": "Whether the token was granted the MCP send capability."
                                         },
                                         "audience": {
                                             "type": "string",
@@ -18364,7 +18425,6 @@
                                     "required": [
                                         "id",
                                         "description",
-                                        "role",
                                         "audience",
                                         "created",
                                         "success",
@@ -18446,10 +18506,26 @@
                                                     },
                                                     "role": {
                                                         "type": "string",
-                                                        "enum": [
-                                                            "mcp:read"
-                                                        ],
-                                                        "description": "Access level of the token. Only the read level exists today; treat this as an open set."
+                                                        "description": "MCP role used at creation, when specified."
+                                                    },
+                                                    "permissions": {
+                                                        "type": "object",
+                                                        "description": "Own-account MCP grants saved at issuance.",
+                                                        "additionalProperties": {
+                                                            "type": "object",
+                                                            "additionalProperties": {
+                                                                "type": "array",
+                                                                "items": {
+                                                                    "type": "string",
+                                                                    "minLength": 1,
+                                                                    "maxLength": 256
+                                                                }
+                                                            }
+                                                        }
+                                                    },
+                                                    "mcpSend": {
+                                                        "type": "boolean",
+                                                        "description": "Whether the token was granted the MCP send capability."
                                                     },
                                                     "audience": {
                                                         "type": "string",
@@ -18473,7 +18549,6 @@
                                                 "required": [
                                                     "id",
                                                     "description",
-                                                    "role",
                                                     "audience",
                                                     "created"
                                                 ]
@@ -19256,7 +19331,7 @@
         },
         {
             "name": "MCPAccessTokens",
-            "description": "Read-only personal access tokens for the MCP (Model Context Protocol) server."
+            "description": "Personal access tokens with explicit read, partial-write, write, or send access for the MCP (Model Context Protocol) server."
         },
         {
             "name": "PushSubscriptions",

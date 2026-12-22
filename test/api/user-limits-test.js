@@ -128,9 +128,9 @@ describe('Per-user limits API', function () {
     it('enforces the per-user persistent MCP token allowance', async () => {
         const tokens = [];
         try {
-            tokens.push((await call(app, 'POST', `/users/${user}/mcp-tokens`, { description: 'First' })).id);
-            tokens.push((await call(app, 'POST', `/users/${user}/mcp-tokens`, { description: 'Second' })).id);
-            const response = await app.inject({ method: 'POST', url: `/users/${user}/mcp-tokens`, payload: { description: 'Third' } });
+            tokens.push((await call(app, 'POST', `/users/${user}/mcp-tokens`, { description: 'First', role: 'mcp:read' })).id);
+            tokens.push((await call(app, 'POST', `/users/${user}/mcp-tokens`, { description: 'Second', role: 'mcp:read' })).id);
+            const response = await app.inject({ method: 'POST', url: `/users/${user}/mcp-tokens`, payload: { description: 'Third', role: 'mcp:read' } });
             expect(response.statusCode).to.equal(403);
             expect(response.json().code).to.equal('TooMany');
         } finally {
