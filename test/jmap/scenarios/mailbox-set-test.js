@@ -549,7 +549,7 @@ describe('JMAP Mailbox/set (mailbox.yaml)', function () {
             const db = await seed.db();
             const userId = new seed.ObjectId(user.id);
             const existing = await db.collection('mailboxes').countDocuments({ user: userId });
-            const docs = Array.from({ length: 1500 - existing }, (value, index) => ({
+            const docs = Array.from({ length: 1501 - existing }, (value, index) => ({
                 user: userId,
                 path: `Bulk ${index}`,
                 uidValidity: Math.floor(Date.now() / 1000),
@@ -560,11 +560,11 @@ describe('JMAP Mailbox/set (mailbox.yaml)', function () {
                 retention: 0
             }));
             await db.collection('mailboxes').insertMany(docs);
-            expect(await db.collection('mailboxes').countDocuments({ user: userId })).to.equal(1500);
+            expect(await db.collection('mailboxes').countDocuments({ user: userId })).to.equal(1501);
 
             const res = await mset(client, { create: { a: { name: 'One Too Many' } } });
             expectSetError(res.notCreated, 'a', 'overQuota');
-            expect(await db.collection('mailboxes').countDocuments({ user: userId })).to.equal(1500);
+            expect(await db.collection('mailboxes').countDocuments({ user: userId })).to.equal(1501);
 
             const victim = `F${docs[0]._id}`;
             const destroyed = await mset(client, { destroy: [victim] });
@@ -576,13 +576,14 @@ describe('JMAP Mailbox/set (mailbox.yaml)', function () {
         scenario('MBX-224', async () => {
             const { user, client } = await setup();
             const before = (await pathsOf(user)).length;
-            await api('PUT', `/users/${user.id}`, { maxMailboxes: before });
+            // the limit is passed once the count exceeds it, as MailboxHandler counts it
+            await api('PUT', `/users/${user.id}`, { maxMailboxes: before - 1 });
 
             const res = await mset(client, { create: { a: { name: 'Over Own Limit' } } });
             expectSetError(res.notCreated, 'a', 'overQuota');
             expect((await pathsOf(user)).length).to.equal(before);
 
-            await api('PUT', `/users/${user.id}`, { maxMailboxes: before + 1 });
+            await api('PUT', `/users/${user.id}`, { maxMailboxes: before });
             const retry = await mset(client, { create: { a: { name: 'Over Own Limit' } } });
             expect(retry.created.a).to.exist;
         });

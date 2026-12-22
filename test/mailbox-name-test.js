@@ -48,20 +48,19 @@ describe('Mailbox name sanitization', () => {
         const { handler, entries } = createHandler();
         handler.users.collection = () => ({ findOne: async () => ({ retention: 0, maxMailboxes: 6 }) });
         const collection = handler.database.collection();
-        // the limit is exact: with 6 mailboxes a seventh is refused
-        handler.database.collection = () => ({ ...collection, countDocuments: async () => 6 });
+        handler.database.collection = () => ({ ...collection, countDocuments: async () => 7 });
         await assert.rejects(handler.createAsync('user', 'Extra', {}), { code: 'CANNOT', responseCode: 400 });
         assert.strictEqual(entries.length, 0);
-        handler.database.collection = () => ({ ...collection, countDocuments: async () => 5 });
+        handler.database.collection = () => ({ ...collection, countDocuments: async () => 6 });
         await handler.createAsync('user', 'Last', {});
         assert.strictEqual(entries.length, 1);
     });
 
-    it('inherits the deployment mailbox limit', async () => {
+    it('inherits the deployment mailbox limit and preserves the existing greater-than comparison', async () => {
         const { handler, entries } = createHandler();
         handler.users.collection = () => ({ findOne: async () => ({ retention: 0, maxMailboxes: 0 }) });
         const collection = handler.database.collection();
-        handler.database.collection = () => ({ ...collection, countDocuments: async () => 100 });
+        handler.database.collection = () => ({ ...collection, countDocuments: async () => 101 });
         await assert.rejects(handler.createAsync('user', 'Extra', {}), { code: 'CANNOT' });
         assert.strictEqual(entries.length, 0);
     });

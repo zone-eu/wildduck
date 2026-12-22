@@ -236,7 +236,7 @@ Every endpoint except the CORS preflight needs credentials (RFC 8620 8.2). A req
 - **Basic** with an application specific password whose scopes include `jmap` (or all scopes). The `jmap` scope can be chosen when the password is created through the REST API.
 - **Basic** with the account password, only while the account has no 2FA enabled.
 
-Disabled and suspended accounts are refused, and so is an account that has `jmap` in `disabledScopes`. Failed attempts go through the same failure counters as IMAP and POP3, logged with protocol `JMAP`. A locked out account answers HTTP 429 with `Retry-After`, also when its credentials are still in the authentication cache.
+Disabled and suspended accounts are refused, and so is an account that has `jmap` in `disabledScopes`. The role assigned to the user and its per-user `permissions` restrictions ([Roles and permissions](roles.md)) do not limit JMAP, as they do not limit IMAP or POP3: they are REST API and MCP permissions, so use `disabledScopes` to keep an account off JMAP. Failed attempts go through the same failure counters as IMAP and POP3, logged with protocol `JMAP`. A locked out account answers HTTP 429 with `Retry-After`, also when its credentials are still in the authentication cache.
 
 A verified Basic credential is cached in Redis for `auth.cacheTtl` seconds under an HMAC of the credential, never the credential itself. The entry is bound to the account's `authVersion` and, for an application password, to that password still existing, so a password change, a 2FA change or deleting the application password ends it at once.
 

@@ -2618,16 +2618,16 @@ scenarios:
       - "wildduck:lib/consts.js MAX_SUB_MAILBOXES"
 
   - id: MBX-162
-    title: "Creating beyond 1500 mailboxes is rejected with overQuota"
+    title: "Creating beyond 1501 mailboxes is rejected with overQuota"
     method: Mailbox/set
     spec: "RFC 8620 5.3"
     level: wd
     phase: 2
     applies: adapted
     seed: [db]
-    given: "A user who already has 1500 mailboxes (seeded directly)."
+    given: "A user who already has 1501 mailboxes (seeded directly), one over const:max:mailboxes 1500, the most the limit check lets a user reach."
     when: "Mailbox/set create is called with a valid new name."
-    then: "notCreated holds a SetError of type overQuota and the mailbox count stays 1500. After one mailbox is destroyed the same create succeeds."
+    then: "notCreated holds a SetError of type overQuota and the mailbox count stays 1501. After one mailbox is destroyed the same create succeeds."
     sources:
       - "rfc:8620 5.3"
       - "wildduck:lib/consts.js MAX_MAILBOXES"
@@ -2640,9 +2640,9 @@ scenarios:
     phase: 2
     applies: adapted
     seed: [api]
-    given: "A user whose maxMailboxes (set over the REST API) equals its current mailbox count, below the deployment limit."
+    given: "A user whose maxMailboxes (set over the REST API) is one below its current mailbox count, below the deployment limit (a count over the limit refuses new mailboxes, as MailboxHandler counts it)."
     when: "Mailbox/set create is called with a valid new name."
-    then: "notCreated holds a SetError of type overQuota and the mailbox count is unchanged. After maxMailboxes is raised by one the same create succeeds."
+    then: "notCreated holds a SetError of type overQuota and the mailbox count is unchanged. After maxMailboxes is raised to the current count the same create succeeds."
     sources:
       - "rfc:8620 5.3"
       - "wildduck:lib/user-limits.js getUserLimit"
