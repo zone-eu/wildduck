@@ -2632,6 +2632,21 @@ scenarios:
       - "rfc:8620 5.3"
       - "wildduck:lib/consts.js MAX_MAILBOXES"
 
+  - id: MBX-224
+    title: "Creating beyond the user's own maxMailboxes is rejected with overQuota"
+    method: Mailbox/set
+    spec: "RFC 8620 5.3"
+    level: wd
+    phase: 2
+    applies: adapted
+    seed: [api]
+    given: "A user whose maxMailboxes (set over the REST API) equals its current mailbox count, below the deployment limit."
+    when: "Mailbox/set create is called with a valid new name."
+    then: "notCreated holds a SetError of type overQuota and the mailbox count is unchanged. After maxMailboxes is raised by one the same create succeeds."
+    sources:
+      - "rfc:8620 5.3"
+      - "wildduck:lib/user-limits.js getUserLimit"
+
   - id: MBX-163
     title: "Creating the missing ancestor over JMAP adopts the orphaned descendants"
     method: Mailbox/set

@@ -49,6 +49,8 @@ module.exports = function (grunt) {
     const unitTests = [
         'test/apn-client-test.js',
         'test/autoreply-recipient-test.js',
+        'test/api-download-test.js',
+        'test/autoreply-interval-test.js',
         'test/imap-notifier-apn-test.js',
         'test/xapplepushservice-validation-test.js',
         'test/certs-test.js',
@@ -70,10 +72,14 @@ module.exports = function (grunt) {
         'test/mcp-token-handler-test.js',
         'test/mcp-tools-test.js',
         'test/metrics-config-test.js',
+        'test/on-append-test.js',
         'test/prometheus-test.js',
+        'test/role-delegation-test.js',
         'test/roles-test.js',
         'test/tools-test.js',
+        'test/submit-user-limits-test.js',
         'test/user-handler-auth-test.js',
+        'test/user-handler-load-test.js',
         'test/user-outbound-test.js'
     ];
 

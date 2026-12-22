@@ -96,6 +96,11 @@ connection = "lan"
 [jmap]
 # @include "jmap.toml"
 
+[rspamd]
+# Suppress account forwarding at the Rspamd threshold even when the recipient's spamLevel is 100.
+# The delivery service supplies the score and threshold.
+forwardSkipEnabled = true
+
 [sender]
 # @include "sender.toml"
 
@@ -134,6 +139,11 @@ url = "http://127.0.0.1:9200"
 user = "elastic"
 pass = "supersecret"
 index = "wildduck"
+
+[elasticsearch.tls]
+# Set to false to accept self-signed or otherwise untrusted certificates
+# when connecting to ElasticSearch/OpenSearch over https
+rejectUnauthorized = true
 
 [elasticsearch.indexer]
 # idexing worker

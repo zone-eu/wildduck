@@ -76,6 +76,16 @@ describe('outbound', () => {
             expect(err).to.include({ code: 'TooMany', responseCode: 403, maxRcptTo: 10 });
         });
 
+        it('takes the account maxRecipientsPerMessage over the system per message limit', async () => {
+            const deps = { settingsHandler: settingsHandler(), counters: counters(0) };
+            const lower = await rejection(outbound.checkRecipientLimits(deps, { ...user, maxRecipientsPerMessage: 2 }, 3));
+            expect(lower).to.include({ code: 'TooMany', maxRcptTo: 2 });
+            expect(await outbound.checkRecipientLimits(deps, { ...user, maxRecipientsPerMessage: 20 }, 15)).to.include({ maxRecipients: 100 });
+            // zero inherits the system setting
+            const inherited = await rejection(outbound.checkRecipientLimits(deps, { ...user, maxRecipientsPerMessage: 0 }, 11));
+            expect(inherited).to.include({ code: 'TooMany', maxRcptTo: 10 });
+        });
+
         it('refuses a message the daily limit can not take', async () => {
             const err = await rejection(outbound.checkRecipientLimits({ settingsHandler: settingsHandler(), counters: counters(95) }, user, 6));
             expect(err).to.include({ code: 'RateLimitedError', responseCode: 403, maxRecipients: 100 });

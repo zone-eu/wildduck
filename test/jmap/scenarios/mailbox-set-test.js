@@ -573,6 +573,20 @@ describe('JMAP Mailbox/set (mailbox.yaml)', function () {
             expect(retry.created.a).to.exist;
         });
 
+        scenario('MBX-224', async () => {
+            const { user, client } = await setup();
+            const before = (await pathsOf(user)).length;
+            await api('PUT', `/users/${user.id}`, { maxMailboxes: before });
+
+            const res = await mset(client, { create: { a: { name: 'Over Own Limit' } } });
+            expectSetError(res.notCreated, 'a', 'overQuota');
+            expect((await pathsOf(user)).length).to.equal(before);
+
+            await api('PUT', `/users/${user.id}`, { maxMailboxes: before + 1 });
+            const retry = await mset(client, { create: { a: { name: 'Over Own Limit' } } });
+            expect(retry.created.a).to.exist;
+        });
+
         scenario('MBX-163', async () => {
             const { user, client } = await setup(['A', 'A/B/C']);
             const ids = await idsOf(user);

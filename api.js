@@ -72,6 +72,7 @@ const webhooksRoutes = require('./lib/api/webhooks');
 const settingsRoutes = require('./lib/api/settings');
 const healthRoutes = require('./lib/api/health');
 const pushsubscriptionsRoutes = require('./lib/api/pushsubscriptions');
+const rolesRoutes = require('./lib/api/roles');
 const mcpTokensRoutes = require('./lib/api/mcp-tokens');
 const { SettingsHandler } = require('./lib/settings-handler');
 const McpTokenHandler = require('./lib/mcp-token-handler');
@@ -308,6 +309,7 @@ function createApp(options = {}) {
     };
 
     const app = buildServer();
+    app.addHook('onReady', async () => roles.initialize());
 
     // named route registry, served by the test-only /api-methods route and
     // used by the test overview generator
@@ -438,7 +440,7 @@ function createApp(options = {}) {
         if (config.api.accessToken) {
             tokenRequired = true;
             if (config.api.accessToken === accessToken) {
-                request.role = 'root';
+                request.role = await roles.forUser('root');
                 request.user = 'root';
                 return;
             }
@@ -476,11 +478,14 @@ function createApp(options = {}) {
                 // Every MCP token holder reaches this listener from the same socket, so a budget
                 // here would also let one of them spend everyone else's.
                 authenticated = await mcpTokenHandler.authenticate(bearerToken);
-            } catch {
+                request.role = authenticated.roleSnapshot;
+            } catch (err) {
+                if (err.responseCode >= 500) {
+                    throw err;
+                }
                 return fail();
             }
 
-            request.role = authenticated.role;
             request.user = authenticated.user._id.toString();
 
             if (mcpRoute.resource) {
@@ -510,11 +515,19 @@ function createApp(options = {}) {
                 users: db.users,
                 userHandler,
                 secret: config.api.accessControl.secret,
-                roles: config.api.roles,
-                tokenLifetime: config.api.accessControl.tokenLifetime
+                tokenLifetime: config.api.accessControl.tokenLifetime,
+                projection: { role: true, permissions: true }
             });
             if (verified) {
-                request.role = verified.role;
+                try {
+                    request.role = await roles.forUser(verified.role, verified.userData || undefined);
+                } catch (err) {
+                    if (err.responseCode >= 500) {
+                        // a failed lookup says nothing about the token, the client must not discard it
+                        throw err;
+                    }
+                    return fail();
+                }
                 request.user = verified.user;
 
                 if (verified.session) {
@@ -554,7 +567,7 @@ function createApp(options = {}) {
         }
 
         // allow all
-        request.role = 'root';
+        request.role = await roles.forUser('root');
         request.user = 'root';
     });
 
@@ -605,8 +618,9 @@ function createApp(options = {}) {
 
             _http_route: path,
             _http_method: request.method,
+            _http_status: reply.statusCode,
             _user: request.user,
-            _role: request.role,
+            _role: request.role && String(request.role),
 
             _api_response: body.success ? 'success' : 'fail',
 
@@ -795,6 +809,7 @@ function createApp(options = {}) {
         settingsRoutes(db, app, settingsHandler);
         healthRoutes(db, app, loggelf);
         mcpTokensRoutes(app, mcpTokenHandler);
+        rolesRoutes(db, app);
     });
 
     if (process.env.NODE_ENV === 'test') {
