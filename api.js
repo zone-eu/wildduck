@@ -486,7 +486,7 @@ function createApp(options = {}) {
             }
         }
 
-        // Dedicated MCP tokens resolve to the persisted role named on the token record. These are only ever
+        // Dedicated MCP tokens use the grants saved on the token record. These are only ever
         // presented by the MCP service over the private network. They are not API access tokens
         // and carry none of their privileges.
         //

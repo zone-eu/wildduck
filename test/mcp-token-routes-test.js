@@ -120,15 +120,18 @@ describe('MCP token routes', () => {
         }
     });
 
-    it('allows manager foreign-account read tokens, including the default role', async () => {
+    it('allows manager foreign-account tokens with an explicit read role', async () => {
         const explicit = await attemptCreate({ actor: owner, target: other, role: 'manager', body: { role: 'mcp:read' } });
         expect(explicit.error).to.not.exist;
         expect(explicit.created[0].values.role).to.equal('mcp:read');
 
-        const defaulted = await attemptCreate({ actor: owner, target: other, role: 'manager' });
-        expect(defaulted.error).to.not.exist;
-        expect(defaulted.created[0].values.role).to.equal('mcp:read');
-        expect(defaulted.created[0].userId).to.equal(other.toString());
+        expect(explicit.created[0].userId).to.equal(other.toString());
+        expectDenied(await attemptCreate({ actor: owner, target: other, role: 'manager', body: { role: 'mcp:read', mcpSend: true } }));
+    });
+
+    it('requires an explicit role or permissions when creating a personal token', () => {
+        const validate = compileRouteValidator(getCreateRoute({}).spec.validationObjs);
+        expect(validate({ user: owner.toString(), description: 'test token' }).error).to.exist;
     });
 
     it('denies managers foreign-account write roles before creating a token', async () => {
@@ -138,7 +141,7 @@ describe('MCP token routes', () => {
         }
     });
 
-    it('accepts additional MCP grants only on own-account creation', async () => {
+    it('accepts explicit MCP grants only on own-account creation', async () => {
         const permissions = { labels: { 'create:own': ['name'] } };
         const own = await attemptCreate({ role: 'user', body: { permissions } });
         expect(own.reply.body.success).to.equal(true);
@@ -152,7 +155,7 @@ describe('MCP token routes', () => {
     });
 
     it('does not let an MCP credential mint an own-account token', async () => {
-        const result = await attemptCreate({ role: 'mcp:write' });
+        const result = await attemptCreate({ role: 'mcp:write', body: { role: 'mcp:read' } });
         expectDenied(result);
     });
 

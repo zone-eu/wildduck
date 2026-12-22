@@ -113,7 +113,7 @@ describe('MCP service integration', function () {
         });
 
         ({ token: masterToken } = await api('POST', '/authenticate', { username, password: 'Secret123Secret', token: true }));
-        token = await api('POST', `/users/${user.id}/mcp-tokens`, { description: 'integration' });
+        token = await api('POST', `/users/${user.id}/mcp-tokens`, { description: 'integration', role: 'mcp:read' });
         writeToken = await api(
             'POST',
             `/users/${user.id}/mcp-tokens`,
@@ -173,18 +173,18 @@ describe('MCP service integration', function () {
         expect(listed.results[0]).to.not.have.property('token');
     });
 
-    it('blocks cross-user write-token creation by managers without creating credentials', async () => {
+    it('blocks managers from issuing cross-account MCP grants they do not have', async () => {
         const manager = await createRoleToken('manager');
         const query = { user: new ObjectId(user.id) };
         const count = await db.users.collection('mcptokens').countDocuments(query);
         let created;
 
         try {
-            for (const role of ['mcp:write_partial', 'mcp:write', 'mcp:send']) {
+            for (const role of ['mcp:read', 'mcp:write_partial', 'mcp:write', 'mcp:send']) {
                 const response = await fetch(`${API}/users/${user.id}/mcp-tokens`, {
                     method: 'POST',
                     headers: { Authorization: `Bearer ${manager.accessToken}`, 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ description: 'Forbidden cross-user write', role })
+                    body: JSON.stringify({ description: 'Forbidden cross-account token', role })
                 });
 
                 expect(response.status, role).to.equal(403);
@@ -192,7 +192,7 @@ describe('MCP service integration', function () {
                 expect(await db.users.collection('mcptokens').countDocuments(query)).to.equal(count);
             }
 
-            created = await api('POST', `/users/${user.id}/mcp-tokens`, { description: 'Cross-user read' }, manager.accessToken);
+            created = await api('POST', `/users/${user.id}/mcp-tokens`, { description: 'Cross-account read', role: 'mcp:read' });
             expect(created.role).to.equal('mcp:read');
         } finally {
             if (created) {
@@ -203,7 +203,7 @@ describe('MCP service integration', function () {
     });
 
     it('records minting and revoking in the user auth log', async () => {
-        let minted = await api('POST', `/users/${user.id}/mcp-tokens`, { description: 'audited', sess: 'integration', ip: '127.0.0.1' });
+        let minted = await api('POST', `/users/${user.id}/mcp-tokens`, { description: 'audited', role: 'mcp:read', sess: 'integration', ip: '127.0.0.1' });
         await api('DELETE', `/users/${user.id}/mcp-tokens/${minted.id}?sess=integration&ip=127.0.0.1`);
 
         let authlog = await api('GET', `/users/${user.id}/authlog`);
@@ -510,7 +510,7 @@ describe('MCP service integration', function () {
         }
     });
 
-    it('uses custom role grants for personal and scoped tokens and reloads them on existing credentials', async () => {
+    it('keeps issued custom role grants and applies owner role changes to existing tokens', async () => {
         const suffix = new ObjectId().toString();
         const roleName = `mcp-custom-${suffix}`;
         const ownerRole = `mcp-owner-${suffix}`;
@@ -560,6 +560,15 @@ describe('MCP service integration', function () {
             const mailboxPath = `/users/${account.id}/mailboxes`;
             const notEligible = await request('POST', tokenPath, { description: 'Ordinary role', role: ordinaryRole }, master);
             expect(notEligible.status).to.equal(400);
+            for (const [path, body, bearer] of [
+                ['/authenticate', { ...login, scope: 'mcp', mcpRole: 'mcp:write' }],
+                ['/authenticate/mcp', { mcpRole: 'mcp:read' }, master],
+                [tokenPath, { description: 'Broad built-in', role: 'mcp:write' }, master]
+            ]) {
+                const denied = await request('POST', path, body, bearer);
+                expect(denied.status, path).to.equal(403);
+                expect((await denied.json()).code).to.equal('MissingPrivileges');
+            }
             limitedIssuer = await createRoleToken(ordinaryRole, account.id);
             const cannotDelegate = await request('POST', tokenPath, { description: 'Custom role', role: roleName }, limitedIssuer.accessToken);
             expect(cannotDelegate.status).to.equal(403);
@@ -578,48 +587,40 @@ describe('MCP service integration', function () {
             const sendPath = `${mailboxPath}/${new ObjectId()}/messages/2147483647/submit`;
             expect((await request('POST', sendPath, {}, personal.token)).status).to.equal(403);
 
+            const deleteOnly = await api(
+                'POST',
+                tokenPath,
+                { description: 'Delete matching messages', permissions: { messages: { 'delete:own': ['*'] } } },
+                master
+            );
+            const searchPath = `/users/${account.id}/search`;
+            const search = { subject: 'Unmatched MCP regression subject' };
+            const result = await request('POST', searchPath, { ...search, action: { delete: true } }, deleteOnly.token);
+            expect(result.status).to.equal(200);
+            const update = await request('POST', searchPath, { ...search, action: { flagged: true } }, deleteOnly.token);
+            expect(update.status).to.equal(403);
+
             const updated = {
                 ...permissions,
                 mailboxes: { 'read:own': ['*'] },
                 custom: { mcpToken: true, mcpSend: true }
             };
             await api('PUT', `/roles/${roleName}`, { permissions: updated });
-            const names = await toolNames(personal.token);
-            expect(names).to.include('send_draft');
-            expect(names).to.not.include('create_mailbox');
-            expect((await request('POST', mailboxPath, { path: 'Denied' }, personal.token)).status).to.equal(403);
-            expect([400, 404]).to.include((await request('POST', sendPath, {}, personal.token)).status);
-
-            const searchPath = `/users/${account.id}/search`;
-            await api('PUT', `/roles/${roleName}`, {
-                permissions: { ...updated, mailboxes: { 'read:own': ['path'] }, messages: { 'delete:own': ['*'] } }
-            });
-            const searchClient = await connectClient(personal.token);
-            try {
-                const listing = await searchClient.callTool({ name: 'list_mailboxes', arguments: {} });
-                expect(listing.isError).to.not.equal(true);
-                const inbox = listing.structuredContent.mailboxes.find(mailbox => mailbox.path === 'INBOX');
-                expect(inbox).to.deep.equal({ path: 'INBOX' });
-
-                expect((await searchClient.listTools()).tools.map(tool => tool.name)).to.include('apply_message_search');
-                const search = { subject: 'Unmatched MCP regression subject' };
-                const result = await searchClient.callTool({ name: 'apply_message_search', arguments: { search, action: { delete: true } } });
-                expect(result.structuredContent).to.include({ success: true });
-                const update = await request('POST', searchPath, { ...search, action: { flagged: true } }, personal.token);
-                expect(update.status).to.equal(403);
-                expect((await update.json()).code).to.equal('MissingPrivileges');
-            } finally {
-                await searchClient.close();
+            await api('DELETE', `/roles/${roleName}`);
+            for (const { token: bearer } of [direct, scoped, personal]) {
+                const names = await toolNames(bearer);
+                expect(names).to.include('create_mailbox');
+                expect(names).to.not.include('send_draft');
             }
 
-            await api('PUT', `/roles/${roleName}`, { permissions: { ...updated, mailboxes: { 'read:any': ['*'] } } });
-            const tooBroad = await request('POST', '/authenticate/mcp', { mcpRole: roleName }, master);
-            expect(tooBroad.status).to.equal(403);
-            expect((await tooBroad.json()).code).to.equal('MissingPrivileges');
-            expect((await request('GET', mailboxPath, undefined, scoped.token)).status).to.equal(403);
-
-            await api('DELETE', `/roles/${roleName}`);
-            expect((await request('GET', mailboxPath, undefined, personal.token)).status).to.equal(403);
+            await api('PUT', `/roles/${ownerRole}`, { permissions: { mailboxes: { 'read:own': ['path'] }, authentication: { 'create:own': ['*'] } } });
+            for (const { token: bearer } of [direct, scoped, personal]) {
+                expect(await toolNames(bearer)).to.have.members(['list_mailboxes', 'get_mailbox']);
+                const listing = await request('GET', mailboxPath, undefined, bearer);
+                expect(listing.status).to.equal(200);
+                expect((await listing.json()).results.find(mailbox => mailbox.path === 'INBOX')).to.deep.equal({ path: 'INBOX' });
+                expect((await request('POST', mailboxPath, { path: 'Denied' }, bearer)).status).to.equal(403);
+            }
         } finally {
             await deleteRoleToken(limitedIssuer?.tokenHash);
             if (account) {
@@ -633,7 +634,7 @@ describe('MCP service integration', function () {
         const personal = await api(
             'POST',
             `/users/${user.id}/mcp-tokens`,
-            { description: 'Label name grant', role: 'mcp:read', permissions: { labels: { 'create:own': ['name'] } } },
+            { description: 'Label name grant', permissions: { labels: { 'create:own': ['name'] } } },
             masterToken
         );
         const createLabel = body =>
@@ -1196,8 +1197,8 @@ describe('MCP service integration', function () {
             address: `${username}@example.com`
         });
 
-        let created = await api('POST', `/users/${victim.id}/mcp-tokens`, { description: 'first' });
-        await api('POST', `/users/${victim.id}/mcp-tokens`, { description: 'second' });
+        let created = await api('POST', `/users/${victim.id}/mcp-tokens`, { description: 'first', role: 'mcp:read' });
+        await api('POST', `/users/${victim.id}/mcp-tokens`, { description: 'second', role: 'mcp:read' });
 
         let victimId = new ObjectId(victim.id);
         expect(await db.users.collection('mcptokens').countDocuments({ user: victimId })).to.equal(2);
@@ -1225,6 +1226,6 @@ describe('MCP service integration', function () {
         expect((await rpc(token.token)).status).to.equal(401);
 
         // re-mint so the rest of the suite and teardown still have a working credential
-        token = await api('POST', `/users/${user.id}/mcp-tokens`, { description: 'integration' });
+        token = await api('POST', `/users/${user.id}/mcp-tokens`, { description: 'integration', role: 'mcp:read' });
     });
 });

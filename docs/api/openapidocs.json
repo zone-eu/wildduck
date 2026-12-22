@@ -13955,7 +13955,7 @@
                                         "type": "string",
                                         "minLength": 1,
                                         "maxLength": 128,
-                                        "description": "Built-in MCP role or an eligible custom role (mcp scope only). Defaults to mcp:read."
+                                        "description": "MCP role whose permissions are saved at token issuance (mcp scope only). Defaults to mcp:read."
                                     },
                                     "appId": {
                                         "type": "string",
@@ -14200,7 +14200,7 @@
                                         "type": "string",
                                         "minLength": 1,
                                         "maxLength": 128,
-                                        "description": "Built-in MCP role or an eligible custom role (mcp scope only). Defaults to mcp:read."
+                                        "description": "MCP role whose permissions are saved at token issuance (mcp scope only). Defaults to mcp:read."
                                     },
                                     "sess": {
                                         "type": "string",
@@ -18252,7 +18252,7 @@
                 "tags": [
                     "MCPAccessTokens"
                 ],
-                "description": "Creates an MCP personal access token with an explicit access level (read-only by default). The plaintext token is returned only by this response.",
+                "description": "Creates an MCP personal access token using a role, explicit permissions, or their intersection. The plaintext token is returned only by this response.",
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -18275,12 +18275,11 @@
                                         "type": "string",
                                         "minLength": 1,
                                         "maxLength": 128,
-                                        "default": "mcp:read",
-                                        "description": "Built-in MCP role or an eligible custom role. Defaults to mcp:read."
+                                        "description": "Built-in MCP role or an eligible custom role used at issuance."
                                     },
                                     "permissions": {
                                         "type": "object",
-                                        "description": "Additional own-account MCP grants and their field allowlists.",
+                                        "description": "Requested own-account MCP grants and field allowlists. When a role is provided, only grants allowed by both are issued.",
                                         "additionalProperties": {
                                             "type": "object",
                                             "additionalProperties": {
@@ -18292,10 +18291,30 @@
                                                 }
                                             }
                                         }
+                                    },
+                                    "mcpSend": {
+                                        "type": "boolean",
+                                        "description": "Request MCP sending capability. The token also needs the matching message grants."
                                     }
                                 },
                                 "required": [
                                     "description"
+                                ],
+                                "allOf": [
+                                    {
+                                        "anyOf": [
+                                            {
+                                                "required": [
+                                                    "role"
+                                                ]
+                                            },
+                                            {
+                                                "required": [
+                                                    "permissions"
+                                                ]
+                                            }
+                                        ]
+                                    }
                                 ]
                             }
                         }
@@ -18355,11 +18374,11 @@
                                         },
                                         "role": {
                                             "type": "string",
-                                            "description": "Persisted MCP role name."
+                                            "description": "MCP role used at creation, when specified."
                                         },
                                         "permissions": {
                                             "type": "object",
-                                            "description": "Additional own-account MCP grants and their field allowlists.",
+                                            "description": "Own-account MCP grants saved at issuance.",
                                             "additionalProperties": {
                                                 "type": "object",
                                                 "additionalProperties": {
@@ -18371,6 +18390,10 @@
                                                     }
                                                 }
                                             }
+                                        },
+                                        "mcpSend": {
+                                            "type": "boolean",
+                                            "description": "Whether the token was granted the MCP send capability."
                                         },
                                         "audience": {
                                             "type": "string",
@@ -18402,7 +18425,6 @@
                                     "required": [
                                         "id",
                                         "description",
-                                        "role",
                                         "audience",
                                         "created",
                                         "success",
@@ -18484,11 +18506,11 @@
                                                     },
                                                     "role": {
                                                         "type": "string",
-                                                        "description": "Persisted MCP role name."
+                                                        "description": "MCP role used at creation, when specified."
                                                     },
                                                     "permissions": {
                                                         "type": "object",
-                                                        "description": "Additional own-account MCP grants and their field allowlists.",
+                                                        "description": "Own-account MCP grants saved at issuance.",
                                                         "additionalProperties": {
                                                             "type": "object",
                                                             "additionalProperties": {
@@ -18500,6 +18522,10 @@
                                                                 }
                                                             }
                                                         }
+                                                    },
+                                                    "mcpSend": {
+                                                        "type": "boolean",
+                                                        "description": "Whether the token was granted the MCP send capability."
                                                     },
                                                     "audience": {
                                                         "type": "string",
@@ -18523,7 +18549,6 @@
                                                 "required": [
                                                     "id",
                                                     "description",
-                                                    "role",
                                                     "audience",
                                                     "created"
                                                 ]
