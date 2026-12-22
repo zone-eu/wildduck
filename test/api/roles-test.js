@@ -119,10 +119,16 @@ describe('Roles API', function () {
             const { accessToken } = await createToken(role);
             const response = await request('PUT', path, accessToken, { ...password, password: password.password + role });
             expect(response.statusCode).to.equal(200, response.body);
-            // the same routes that were refused above now pass the permission checks
             for (const [method, suffix, payload] of credentialRoutes) {
-                const allowed = await request(method, path + suffix, accessToken, payload);
-                expect(allowed.statusCode, `${role} ${method} ${suffix} ${allowed.body}`).to.not.equal(403);
+                const result = await request(method, path + suffix, accessToken, payload);
+                const context = `${role} ${method} ${suffix} ${result.body}`;
+                if (role === 'manager' && suffix === '/mcp-tokens') {
+                    // Managers lack the read grants needed to issue cross-account MCP tokens.
+                    expect(result.statusCode, context).to.equal(403);
+                    expect(result.json().code).to.equal('MissingPrivileges');
+                } else {
+                    expect(result.statusCode, context).to.not.equal(403);
+                }
             }
         }
     });
