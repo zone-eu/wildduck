@@ -93,6 +93,9 @@ connection = "lan"
 [mcp]
 # @include "mcp.toml"
 
+[jmap]
+# @include "jmap.toml"
+
 [rspamd]
 # Suppress account forwarding at the Rspamd threshold even when the recipient's spamLevel is 100.
 # The delivery service supplies the score and threshold.
