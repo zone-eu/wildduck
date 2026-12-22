@@ -83,7 +83,7 @@ describe('Roles API', function () {
             ['PUT', '', { require2faEnabled: false }],
             ['POST', '/password/reset', {}],
             ['POST', '/asps', { description: 'test' }],
-            ['POST', '/mcp-tokens', { description: 'test' }],
+            ['POST', '/mcp-tokens', { description: 'test', role: 'mcp:read' }],
             ['DELETE', '/2fa'],
             ['PUT', '/2fa/custom', {}],
             ['DELETE', '/2fa/custom'],
