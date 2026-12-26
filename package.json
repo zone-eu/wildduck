@@ -78,7 +78,7 @@
         "bson": "7.3.4",
         "bullmq": "6.7.13",
         "fast-json-stringify": "7.4.1",
-        "fastify": "5.12.8",
+        "fastify": "5.12.10",
         "fido2-lib": "4.0.2",
         "gelf": "2.0.1",
         "generate-password": "1.7.1",
