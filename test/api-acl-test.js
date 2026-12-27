@@ -8,7 +8,7 @@ const chai = require('chai');
 const { ObjectId } = require('mongodb');
 const db = require('../lib/db');
 const userDeleteTask = require('../lib/tasks/user-delete');
-const { connect } = require('./api/_helpers');
+const { connect, createRoleToken, deleteRoleToken } = require('./api/_helpers');
 
 const expect = chai.expect;
 chai.config.includeStack = true;
@@ -408,6 +408,60 @@ describe('ACL API tests', function () {
 
             response = await server.delete(`/users/${deletedOwner}`).expect(200);
             expect(response.body.success).to.be.true;
+        });
+    });
+
+    describe('accounts with an assigned role', function () {
+        let admin, adminInbox, managerToken, adminToken;
+
+        const as = (request, token) => request.set('X-Access-Token', token.accessToken);
+
+        before(async () => {
+            let response = await server
+                .post('/users')
+                .send({ username: 'acladmin', password: 'secretpass', address: 'acladmin@example.com', role: 'root' })
+                .expect(200);
+            admin = response.body.id;
+
+            response = await server.get(`/users/${admin}/mailboxes`).expect(200);
+            adminInbox = response.body.results.find(mailboxData => mailboxData.path === 'INBOX').id;
+
+            managerToken = await createRoleToken('manager');
+            adminToken = await createRoleToken('user', admin);
+        });
+
+        after(async () => {
+            await deleteRoleToken(managerToken?.tokenHash);
+            await deleteRoleToken(adminToken?.tokenHash);
+            if (admin) {
+                await server.delete(`/users/${admin}`).expect(200);
+            }
+        });
+
+        it('should refuse grant changes from a caller that can not grant the role of the account', async () => {
+            for (const url of [`/users/${admin}/mailboxes/${adminInbox}/acl`, `/users/${admin}/acl/account`]) {
+                let response = await as(server.put(url), managerToken).send({ identifier: 'aclgrantee', rights: 'lr' }).expect(403);
+                expect(response.body.code).to.equal('MissingPrivileges');
+
+                response = await server.get(url).expect(200);
+                expect(response.body.results).to.deep.equal([]);
+
+                // the account itself manages its own grants
+                await as(server.put(url), adminToken).send({ identifier: 'aclgrantee', rights: 'lr' }).expect(200);
+
+                response = await as(server.delete(`${url}/${grantee}`), managerToken).expect(403);
+                expect(response.body.code).to.equal('MissingPrivileges');
+
+                response = await server.get(url).expect(200);
+                expect(response.body.results.map(entryData => entryData.user)).to.deep.equal([grantee]);
+            }
+        });
+
+        it('should allow grant changes on an account without an assigned role', async () => {
+            for (const url of [`/users/${owner}/mailboxes/${inbox}/acl`, `/users/${owner}/acl/account`]) {
+                await as(server.put(url), managerToken).send({ identifier: 'aclgrantee', rights: 'lr' }).expect(200);
+                await as(server.delete(`${url}/${grantee}`), managerToken).expect(200);
+            }
         });
     });
 

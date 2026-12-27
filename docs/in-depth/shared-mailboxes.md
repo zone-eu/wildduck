@@ -66,6 +66,9 @@ Over the HTTP API with the `acl` role resource:
 -   `DELETE /users/{user}/mailboxes/{mailbox}/acl/{grantee}` – remove a folder grant
 -   `DELETE /users/{user}/acl/account/{grantee}` – remove an account wide grant
 
+Changing the grants of another account follows the same rule as changing its credentials: the caller must be able
+to grant the role assigned to that account, see [Roles and permissions](roles.md#per-user-restrictions).
+
 Grants are stored in the `acls` collection. Each grant targets a resource identified by `type` and `resource`:
 a `type` of `mailbox` with the mailbox id as `resource` is a folder grant, while a null `resource` is an
 account wide grant (see below). The `type` field leaves room for future resource kinds. No data migration is
