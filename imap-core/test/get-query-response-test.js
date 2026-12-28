@@ -73,4 +73,21 @@ describe('getQueryResponse', function () {
         expect(imapTools.getQueryResponse([{ item: 'rfc822.size' }], { size: 4242, raw }, {})[0]).to.equal(4242);
         expect(imapTools.getQueryResponse([{ item: 'rfc822.size' }], { raw }, {})[0]).to.equal(raw.length);
     });
+
+    it('leaves a domain that is too long to be one unconverted', function () {
+        this.timeout(5000); // eslint-disable-line no-invalid-this
+        let envelope = domain => {
+            let addresses = [[Buffer.from('Name'), null, Buffer.from('user'), Buffer.from(domain)]];
+            let message = { envelope: ['date', Buffer.from('subject'), addresses, null, null, null, null, null, null, null] };
+            return imapTools.getQueryResponse([{ item: 'envelope' }], message, { acceptUTF8Enabled: false })[0][2][0][3];
+        };
+
+        expect(envelope('näide.ee')).to.equal('xn--nide-loa.ee');
+
+        // many different characters is what makes the conversion slow
+        let longDomain = Array.from({ length: 100 * 1000 }, (_, i) => String.fromCodePoint(0x20000 + i)).join('');
+        let value = envelope(longDomain);
+        expect(value).to.match(/^=\?UTF-8\?/);
+        expect(libmime.decodeWords(value) === longDomain).to.be.true;
+    });
 });

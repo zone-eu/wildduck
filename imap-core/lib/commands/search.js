@@ -6,6 +6,12 @@ const imapTools = require('../imap-tools');
 // Max IMAP number is an unsigned 32-bit value
 const MAX_IMAP_NUMBER = 0xffffffff;
 
+// Every sequence set in a query is resolved to its own list of UIDs, so a short command can ask for the
+// entire mailbox thousands of times. This is how many UIDs all the lists of one query may hold together:
+// the entire mailbox ten times over, or the fixed number if the mailbox is small
+const MAX_RESOLVED_MAILBOX_COPIES = 10;
+const MIN_RESOLVED_UIDS_LIMIT = 1000 * 1000;
+
 // search strings are always read as UTF-8, RFC 3501 6.4.4 requires US-ASCII and UTF-8 support
 const SUPPORTED_CHARSETS = ['US-ASCII', 'UTF-8'];
 
@@ -45,6 +51,14 @@ module.exports = {
         try {
             parsed = parseQueryTerms(terms, this.selected.uidList);
         } catch (E) {
+            if (E.code === 'LIMIT') {
+                // RFC 5530 3: the operation ran up against an implementation limit
+                return callback(null, {
+                    response: 'NO',
+                    code: 'LIMIT',
+                    message: E.message
+                });
+            }
             return callback(E);
         }
 
@@ -196,6 +210,19 @@ function parseQueryTerms(terms, uidList) {
         terms: []
     };
 
+    let resolvedUids = 0;
+    let maxResolvedUids = Math.max(((uidList && uidList.length) || 0) * MAX_RESOLVED_MAILBOX_COPIES, MIN_RESOLVED_UIDS_LIMIT);
+    let resolveSequence = (sequence, isUid) => {
+        let messageRange = imapTools.getMessageRange(uidList, sequence, isUid);
+        resolvedUids += messageRange.length;
+        if (resolvedUids > maxResolvedUids) {
+            let err = new Error('Too many messages in sequence sets');
+            err.code = 'LIMIT';
+            throw err;
+        }
+        return messageRange;
+    };
+
     let getTerm = level => {
         level = level || 0;
         if (pos >= terms.length) {
@@ -219,7 +246,7 @@ function parseQueryTerms(terms, uidList) {
             // try if it is a sequence set
             if (imapTools.validateSequence(term)) {
                 // resolve sequence list to an array of UID values
-                curTerm = ['uid', imapTools.getMessageRange(uidList, term, false)];
+                curTerm = ['uid', resolveSequence(term, false)];
             } else {
                 // no idea what the term is for
                 throw new Error('Unknown search term ' + term.toUpperCase());
@@ -235,7 +262,7 @@ function parseQueryTerms(terms, uidList) {
                     // resolve sequence list to an array of UID values
                     {
                         let sequence = terms[pos++];
-                        let messageRange = imapTools.getMessageRange(uidList, sequence, true);
+                        let messageRange = resolveSequence(sequence, true);
                         if (isFixedRange(sequence)) {
                             messageRange.isContiguous = true;
                         }
@@ -350,7 +377,7 @@ function parseQueryTerms(terms, uidList) {
     while (typeof (term = getTerm()) !== 'undefined') {
         if (Array.isArray(term)) {
             // flatten arrays
-            returnTerms = returnTerms.concat(term);
+            returnTerms.push(...term);
         } else {
             returnTerms.push(term);
         }

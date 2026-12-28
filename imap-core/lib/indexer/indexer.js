@@ -585,8 +585,15 @@ class Indexer {
 
 function textToHtml(str) {
     let encoded = he.encode(str, { useNamedReferences: true });
-    // normalise line endings, drop trailing whitespace, paragraphs at blank lines, breaks at the rest
-    let text = encoded.replace(/\r?\n/g, '\n').trim().replace(/[ \t]+$/gm, '').replace(/\n\n+/g, '</p><p>').replace(/\n/g, '<br/>');
+    // normalise line endings, drop trailing whitespace, paragraphs at blank lines, breaks at the rest.
+    // The group keeps the trailing whitespace pattern linear: without it a run of spaces in the middle
+    // of a line is retried from every space
+    let text = encoded
+        .replace(/\r?\n/g, '\n')
+        .trim()
+        .replace(/(^|[^ \t])[ \t]+$/gm, '$1')
+        .replace(/\n\n+/g, '</p><p>')
+        .replace(/\n/g, '<br/>');
     return `<p>${text}</p>`;
 }
 

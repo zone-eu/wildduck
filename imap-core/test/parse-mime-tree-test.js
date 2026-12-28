@@ -326,6 +326,38 @@ describe('#parseValueParams', function () {
     });
 });
 
+describe('Header values that are slow to parse', function () {
+    this.timeout(5000); // eslint-disable-line no-invalid-this
+
+    const parse = header => parseMimeTree(Buffer.from(header + '\r\n\r\nbody\r\n')).parsedHeader;
+
+    it('handles a long whitespace run', function () {
+        let value = 'a' + ' '.repeat(1000 * 1000) + 'b';
+        expect(parse('X-Test: ' + value)['x-test'] === value).to.be.true;
+    });
+
+    it('handles a long run of quotes in a parameter', function () {
+        let value = 'x' + `'"`.repeat(500 * 1000) + 'b';
+        expect(parse('Content-Type: text/plain; a=' + value)['content-type'].params.a === value).to.be.true;
+        // still removed from the ends
+        expect(parse(`Content-Type: text/plain; a='" x" '`)['content-type'].params.a).to.equal('x');
+        expect(parse(`Content-Type: text/plain; a='"'`)['content-type'].params.a).to.equal('');
+    });
+
+    it('does not count through the segment numbers of a parameter', function () {
+        let names = Array.from({ length: 100 }, (_, i) => `a${i}*4294967290=x`);
+        let params = parse('Content-Type: text/plain; ' + names.join('; '))['content-type'].params;
+        expect(Object.keys(params)).to.have.length(100);
+        expect(params.a99).to.equal('=?UTF-8?Q?x?=');
+    });
+
+    it('joins segments by number, not by position', function () {
+        let params = parse(`Content-Type: text/plain; a*10=d; a*2=c; a*0*=iso-8859-1''%F5; a*1=b; constructor*0=x`)['content-type'].params;
+        expect(params.a).to.equal('=?ISO-8859-1?Q?=F5bcd?=');
+        expect(params.constructor).to.equal('=?UTF-8?Q?x?=');
+    });
+});
+
 describe('#parseFilename (MIMEParser-driven)', function () {
     const filenames = ['report.txt', 'résumé.pdf', 'Ångström.txt', 'mañana.txt', '中文文件名.txt', 'ПримерФайл.txt'];
 

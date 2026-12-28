@@ -415,4 +415,19 @@ describe('Maildropper', function () {
             expect(deletedFileId).to.equal('gridfs-id');
         });
     });
+
+    describe('normalizeDomain', function () {
+        const { normalizeDomain } = Maildropper.prototype;
+
+        it('should convert a domain to lowercase punycode', function () {
+            expect(normalizeDomain(' Näide.EE ')).to.equal('xn--nide-loa.ee');
+        });
+
+        it('should leave a domain that is too long to be one unconverted', function () {
+            this.timeout(5000); // eslint-disable-line no-invalid-this
+            // many different characters is what makes the conversion slow
+            let domain = Array.from({ length: 100 * 1000 }, (_, i) => String.fromCodePoint(0x20000 + i)).join('');
+            expect(normalizeDomain(domain) === domain).to.equal(true);
+        });
+    });
 });

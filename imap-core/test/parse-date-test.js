@@ -53,4 +53,16 @@ describe('parseDate', function () {
         day = parseDate.getCalendarDay(parseDate(header), header);
         expect(day.toISOString()).to.equal('2014-05-16T00:00:00.000Z');
     });
+
+    it('should ignore whitespace around a trailing comment', function () {
+        let expected = new Date('2014-05-15T10:53:30.000Z').getTime();
+        expect(parseDate('Thu, 15 May 2014 13:53:30 EEST   (summer time)  ').getTime()).to.equal(expected);
+        expect(parseDate('Thu, 15 May 2014 13:53:30 EEST(summer time)').getTime()).to.equal(expected);
+    });
+
+    it('should handle a long whitespace run', function () {
+        this.timeout(5000); // eslint-disable-line no-invalid-this
+        let fallback = new Date(0);
+        expect(parseDate('x' + ' '.repeat(500 * 1000) + 'x', fallback)).to.equal(fallback);
+    });
 });

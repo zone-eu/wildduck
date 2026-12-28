@@ -183,11 +183,12 @@ const TIMEZONE_ABBREVATIONS = {
 };
 
 // RFC 5322 3.3: zone = (("+" / "-") 4DIGIT), with obsolete alphabetic zones handled above.
-// 3.2.2 allows a trailing comment, which senders routinely use to spell the zone out
+// 3.2.2 allows a trailing comment, which senders routinely use to spell the zone out. Whitespace before
+// the comment is left to trim(), matching it in the pattern takes quadratic time on long runs
 function normalizeZone(str) {
     return (str || '')
         .toString()
-        .replace(/\s*\([^()]*\)\s*$/, '')
+        .replace(/\([^()]*\)\s*$/, '')
         .trim()
         .replace(/\b[a-z]+$/i, tz => {
             tz = tz.toUpperCase();

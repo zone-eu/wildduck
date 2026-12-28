@@ -273,7 +273,7 @@ function formatAddresses(addresses) {
     let result = [];
     for (let address of [].concat(addresses || [])) {
         if (address.group) {
-            result = result.concat(formatAddresses(address.group));
+            formatAddresses(address.group).forEach(entry => result.push(entry));
         } else {
             let name = address.name || '';
             let addr = address.address || '';
