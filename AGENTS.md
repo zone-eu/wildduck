@@ -110,6 +110,8 @@ Follow `lib/api/messages.js` and `docs/in-depth/api-validation.md`:
 
 ### Per-user Limits
 
+- User details read display counts from the Redis keys `user-usage:{<userId>}:*` in the existing counter transaction. Call `updateUsage` in `lib/tools.js` after mailbox, label, filter, ASP or persistent MCP token membership changes. Pass Redis to label creation helpers. Use the mailbox total TTL and cachedcounter deltas for display, and MongoDB for admission checks.
+
 - `maxMailboxes`, `maxLabels`, `maxRecipientsPerMessage`, `maxApplicationPasswords`, `maxMcpTokens`, `autoreplyInterval`, `maxAutoreplies`, `archiveTime`, and `apiMaxDownload` are administrative user fields. Missing/zero values inherit deployment defaults through `lib/user-limits.js`. User-role updates cannot change allowances. User details return configured fields and effective `limits` entries with usage where applicable. `archiveTime` sets the retention of newly archived deleted messages in milliseconds and inherits `const:archive:time`.
 - Mailbox creation retains its count-then-insert admission and greater-than comparison. Initial folders count in later checks, but initial account creation is not capped. These paths retain their existing concurrency and off-by-one limitations.
 - Sizes are bytes, and `autoreplyInterval` is milliseconds. Message sizes remain deployment-wide through `MAX_ALLOWED_MESSAGE_SIZE` and existing transport/parser ceilings. `maxMessageSize` is not a user field. `maxAttachmentSize` is not a user field. `MAX_ALLOWED_ATTACHMENT_SIZE` remains defined without individual attachment enforcement. Autoreply history expires with `PEXPIRE`. The independent daily cap uses per-user `maxAutoreplies`, falling back to `MAX_AUTOREPLIES` (2000) when missing or zero.
