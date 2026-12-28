@@ -1,7 +1,7 @@
 'use strict';
 
 const libmime = require('libmime');
-const punycode = require('punycode.js');
+const domainToUnicode = require('../domain-to-unicode');
 
 // This module converts message structure into an ENVELOPE object
 
@@ -93,11 +93,7 @@ function processAddress(arr, defaults) {
         }
 
         if (domain) {
-            try {
-                domain = punycode.toUnicode(domain);
-            } catch (E) {
-                // keep as is
-            }
+            domain = domainToUnicode(domain);
         }
 
         result.push([name ? Buffer.from(decodeWordsSafe(name)) : null, null, user ? Buffer.from(decodeWordsSafe(user)) : null, domain ? Buffer.from(domain) : null]);

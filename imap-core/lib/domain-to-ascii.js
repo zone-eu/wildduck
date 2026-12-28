@@ -22,3 +22,5 @@ module.exports = domain => {
         return domain;
     }
 };
+
+module.exports.MAX_DOMAIN_LENGTH = MAX_DOMAIN_LENGTH;
