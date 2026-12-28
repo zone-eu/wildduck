@@ -954,19 +954,14 @@ describe('MCP service integration', function () {
         }
     });
 
-    it('refuses personal-token self-revocation for every MCP role', async () => {
-        for (const credential of [token, writeToken, fullWriteToken, sendToken]) {
-            const response = await fetch(`${API}/authenticate`, {
-                method: 'DELETE',
-                headers: { Authorization: `Bearer ${credential.token}` }
-            });
-
-            expect(response.status, credential.role).to.equal(403);
-            expect((await response.json()).code).to.equal('InvalidToken');
-
-            // A rejected request must leave the credential usable.
-            expect((await rpc(credential.token)).status).to.equal(200);
+    it('allows each MCP role to revoke only its own personal token', async () => {
+        for (const { role } of [token, writeToken, fullWriteToken, sendToken]) {
+            const credential = await api('POST', `/users/${user.id}/mcp-tokens`, { description: 'Self-revocation', role }, masterToken);
+            const response = await api('DELETE', `/authenticate?token=${token.id}`, undefined, credential.token);
+            expect(response.success, role).to.equal(true);
+            expect((await rpc(credential.token)).status).to.equal(401);
         }
+        expect((await rpc(token.token)).status).to.equal(200);
     });
 
     it('rejects filter forwarding targets for every MCP role through tools and direct REST', async () => {

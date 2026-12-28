@@ -344,7 +344,7 @@ function createApp(options = {}) {
     // ahead of the payload stash so the Gelf line logs what was actually sent.
     app.decorateRequest('wdResponseFieldFilter', null);
     app.decorateRequest('wdRequestFieldPermission', null);
-    app.decorateRequest('wdMcpToken', false);
+    app.decorateRequest('wdMcpToken', null);
 
     app.addHook('preValidation', async (request, reply) => {
         if (!request.wdMcpToken) {
@@ -363,11 +363,15 @@ function createApp(options = {}) {
             return;
         }
 
+        const name = mcpRouteName(request);
+        if (name === 'invalidateaccesstoken') {
+            // Self-revocation has no user parameter. Authentication already selected the credential.
+            return;
+        }
         if (request.params.user !== request.user) {
             return reply.code(403).send({ error: 'MCP credentials can only access their own account', code: 'MissingPrivileges' });
         }
 
-        const name = mcpRouteName(request);
         // Validation can promote inherited action fields into the normalized params.
         // Check again after conversion, before any handler can persist a forwarding rule.
         if (MCP_FILTER_ROUTES.has(name) && request.params.action && 'targets' in request.params.action) {
@@ -522,7 +526,7 @@ function createApp(options = {}) {
                 return fail();
             }
 
-            request.wdMcpToken = true;
+            request.wdMcpToken = { tokenId: authenticated.tokenId, session: authenticated.session };
             request.role = authenticated.roleSnapshot;
             request.user = authenticated.user._id.toString();
 

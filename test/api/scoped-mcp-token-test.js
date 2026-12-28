@@ -312,15 +312,15 @@ describe('Scoped MCP token exchange', function () {
         }
     });
 
-    it('should reject self-revocation with an MCP session and leave it usable', async () => {
+    it('should let an MCP session revoke itself', async () => {
         const master = await loginMaster(account);
         const session = await mintMcpSession(master.token);
 
         const response = await server.delete('/authenticate').set('Authorization', `Bearer ${session.token}`);
 
-        expect(response.status).to.equal(403);
-        expect(response.body.code).to.equal('InvalidToken');
-        expect((await mcpCall(session.token, 'initialize')).status).to.equal(200);
+        expect(response.status).to.equal(200);
+        expect(response.body.success).to.be.true;
+        expect((await mcpCall(session.token, 'initialize')).status).to.equal(401);
     });
 
     it('should DELETE /authenticate/mcp/:token expect success with any current master token of the same user', async () => {

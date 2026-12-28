@@ -14157,7 +14157,7 @@
                 "tags": [
                     "Authentication"
                 ],
-                "description": "Invalidates the API access token used for this request. MCP credentials cannot use this endpoint. Without a token, nothing happens.",
+                "description": "Invalidates the API access token, MCP personal token or MCP session used for this request. Without a token, nothing happens.",
                 "responses": {
                     "200": {
                         "description": "Success",
