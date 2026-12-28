@@ -11,7 +11,7 @@ const crypto = require('crypto');
 const counters = require('./lib/counters');
 const { ObjectId } = require('mongodb');
 const libmime = require('libmime');
-const punycode = require('punycode.js');
+const domainToUnicode = require('./imap-core/lib/domain-to-unicode');
 const { getClient } = require('./lib/elasticsearch');
 const { normalizeLoggelfMessage } = require('./lib/loggelf-message');
 const metrics = require('./lib/metrics');
@@ -284,7 +284,7 @@ function formatAddresses(addresses) {
             }
 
             if (/@xn--/.test(addr)) {
-                addr = addr.substr(0, addr.lastIndexOf('@') + 1) + punycode.toUnicode(addr.substr(addr.lastIndexOf('@') + 1));
+                addr = addr.substr(0, addr.lastIndexOf('@') + 1) + domainToUnicode(addr.substr(addr.lastIndexOf('@') + 1));
             }
 
             result.push({ name, address: addr });

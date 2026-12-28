@@ -88,6 +88,21 @@ describe('ENVELOPE', function () {
         ]);
     });
 
+    it('converts a punycode domain to Unicode', function () {
+        expect(envelopeOf(['To: a@xn--bcher-kva.example'])[5]).to.deep.equal([addr(null, 'a', 'bücher.example')]);
+        // not valid punycode
+        expect(envelopeOf(['To: a@xn--a-\u00fc.example'])[5]).to.deep.equal([addr(null, 'a', 'xn--a-\u00fc.example')]);
+    });
+
+    it('leaves a domain that is too long to be one unconverted', function () {
+        this.timeout(5000); // eslint-disable-line no-invalid-this
+        let domain = `xn--${'a'.repeat(300 * 1024)}-${'a'.repeat(300 * 1024)}`;
+        let envelope = envelopeOf([`From: a@${domain}`]);
+        for (let field of [2, 3, 4]) {
+            expect(envelope[field][0][3].toString() === domain).to.equal(true);
+        }
+    });
+
     it('encodes group syntax with start and end markers', function () {
         let envelope = envelopeOf(['To: Friends: a@b.c, Dee <d@e.f>;, x@y.z']);
         expect(envelope[5]).to.deep.equal([[null, null, Buffer.from('Friends'), null], addr(null, 'a', 'b.c'), addr('Dee', 'd', 'e.f'), [null, null, null, null], addr(null, 'x', 'y.z')]);
