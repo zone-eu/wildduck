@@ -91,7 +91,7 @@ function legacyMasterToken(userId, authVersion) {
     };
 }
 
-async function listSessionTools(token) {
+async function getSessionCapabilities(token) {
     const client = new Client({ name: 'scoped-role-test', version: '1.0.0' });
     try {
         await client.connect(
@@ -99,7 +99,8 @@ async function listSessionTools(token) {
                 requestInit: { headers: { Authorization: `Bearer ${token}` } }
             })
         );
-        return (await client.listTools()).tools.map(tool => tool.name);
+        const { tools } = await client.listTools();
+        return { tools: tools.map(tool => tool.name), instructions: client.getInstructions() };
     } finally {
         await client.close();
     }
@@ -170,7 +171,9 @@ describe('Scoped MCP token exchange', function () {
         for (const session of [direct.body, exchanged.body]) {
             const data = await db.redis.hgetall(McpTokenHandler.sessionKey(session.token));
             expect(data.role).to.equal('mcp:write_partial');
-            expect(await listSessionTools(session.token)).to.include.members(['get_account', 'create_filter', 'create_mailbox', 'set_autoreply']);
+            const { tools, instructions } = await getSessionCapabilities(session.token);
+            expect(tools).to.include.members(['get_account', 'create_filter', 'create_mailbox', 'set_autoreply']);
+            expect(instructions).to.include('create incoming mail filters');
         }
         for (const mcpRole of ['mcp:full', '', null]) {
             await server.post('/authenticate/mcp').set('Authorization', `Bearer ${master.token}`).send({ mcpRole }).expect(400);
@@ -193,10 +196,28 @@ describe('Scoped MCP token exchange', function () {
             if (selection.mcpSend) {
                 expected.push('send_draft', 'forward_message');
             }
-            expect(await listSessionTools(body.token)).to.have.members(expected);
+            const { tools } = await getSessionCapabilities(body.token);
+            expect(tools).to.have.members(expected);
         }
         await mint({ permissions: {} }).expect(400);
         await mint({ permissions, mcpRole: 'mcp:read' }).expect(400);
+    });
+
+    it('uses permission-based instructions for narrowed MCP presets', async () => {
+        const master = await loginMaster(account);
+        const permissions = { mailboxes: { 'read:own': ['path'] } };
+
+        for (const mcpRole of ['mcp:write_partial', 'mcp:read', 'mcp:write', 'mcp:send']) {
+            const { body } = await server
+                .post('/authenticate/mcp')
+                .set('Authorization', `Bearer ${master.token}`)
+                .send({ mcpRole, permissions })
+                .expect(200);
+            const { tools, instructions } = await getSessionCapabilities(body.token);
+
+            expect(tools, mcpRole).to.have.members(['list_mailboxes', 'get_mailbox']);
+            expect(instructions, mcpRole).to.include("The available tools reflect this credential's permissions");
+        }
     });
 
     it('should POST /authenticate/:scope expect failure for an unsupported scope', async () => {
