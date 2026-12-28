@@ -18,6 +18,7 @@
 -   In Depth
     -   [Operating WildDuck](in-depth/operating-wildduck.md)
     -   [Read-only MCP service](in-depth/mcp.md)
+    -   [JMAP service](in-depth/jmap.md)
     -   [Default values](in-depth/default-values.md)
     -   [Per-user limits](in-depth/user-limits.md)
     -   [E-Mail Protocol support](in-depth/protocol-support.md)
