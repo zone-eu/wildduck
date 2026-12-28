@@ -12,6 +12,7 @@ const packageData = require('./package.json');
 const certs = require('./lib/certs');
 const db = require('./lib/db');
 const metrics = require('./lib/metrics');
+const mcpRoutes = require('./lib/mcp-access');
 const McpApiClient = require('./lib/mcp-api-client');
 const McpTokenHandler = require('./lib/mcp-token-handler');
 const { MCP_TOKEN_AUDIENCE } = require('./lib/mcp-token-handler');
@@ -325,14 +326,22 @@ function createProtocolHandler(options, dependencies) {
             }
 
             let { auth, token } = context.authInfo.extra;
+            let instructions = Object.hasOwn(SERVER_INSTRUCTIONS, auth.role) ? SERVER_INSTRUCTIONS[auth.role] : SERVER_INSTRUCTIONS_CUSTOM;
+            if (
+                auth.role === 'mcp:send' &&
+                auth.roleSnapshot &&
+                !['submitstoredmessage', 'forwardstoredmessage', 'updateoutboundmessage'].every(route =>
+                    mcpRoutes.getPermission(auth.roleSnapshot, mcpRoutes.get(route))
+                )
+            ) {
+                instructions = SERVER_INSTRUCTIONS_CUSTOM;
+            }
             let server = new McpServer(
                 {
                     name: 'wildduck-mcp',
                     version: packageData.version
                 },
-                {
-                    instructions: Object.hasOwn(SERVER_INSTRUCTIONS, auth.role) ? SERVER_INSTRUCTIONS[auth.role] : SERVER_INSTRUCTIONS_CUSTOM
-                }
+                { instructions }
             );
 
             let reader = dependencies.apiClient.bind(auth, token);

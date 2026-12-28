@@ -862,6 +862,7 @@ describe('MCP service integration', function () {
             try {
                 let catalog = await connected.listTools();
                 let names = catalog.tools.map(entry => entry.name);
+                expect(connected.getInstructions().includes('submit stored drafts')).to.equal(credential.role === 'mcp:send');
                 expect(names.sort()).to.deep.equal(
                     TOOL_NAMES.filter(name => TOOL_LEVELS[name].includes(credential.role)).sort()
                 );
@@ -890,6 +891,22 @@ describe('MCP service integration', function () {
             } finally {
                 await connected.close();
             }
+        }
+    });
+
+    it('does not advertise sending when the token disables it', async () => {
+        const path = `/users/${user.id}/mcp-tokens`;
+        const credential = await api('POST', path, { description: 'Sending disabled', role: 'mcp:send', mcpSend: false }, masterToken);
+
+        let connected;
+        try {
+            connected = await connectClient(credential.token);
+            const { tools } = await connected.listTools();
+            expect(tools.map(tool => tool.name)).to.have.members(TOOL_NAMES.filter(name => TOOL_LEVELS[name].includes('mcp:write')));
+            expect(connected.getInstructions()).to.not.include('submit stored drafts');
+        } finally {
+            await connected?.close();
+            await api('DELETE', `${path}/${credential.id}`, undefined, masterToken);
         }
     });
 

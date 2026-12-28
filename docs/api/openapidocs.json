@@ -14200,7 +14200,26 @@
                                         "type": "string",
                                         "minLength": 1,
                                         "maxLength": 128,
-                                        "description": "MCP role whose permissions are saved at token issuance (mcp scope only). Defaults to mcp:read."
+                                        "description": "Optional MCP preset. Defaults to mcp:read only when permissions are omitted."
+                                    },
+                                    "permissions": {
+                                        "type": "object",
+                                        "description": "Requested own-account MCP grants and field allowlists. When a role is provided, only grants allowed by both are issued.",
+                                        "additionalProperties": {
+                                            "type": "object",
+                                            "additionalProperties": {
+                                                "type": "array",
+                                                "items": {
+                                                    "type": "string",
+                                                    "minLength": 1,
+                                                    "maxLength": 256
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "mcpSend": {
+                                        "type": "boolean",
+                                        "description": "Request MCP sending capability. The token also needs the matching message grants."
                                     },
                                     "sess": {
                                         "type": "string",
