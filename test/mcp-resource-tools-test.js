@@ -87,9 +87,9 @@ describe('MCP resource tools', () => {
             expect(config.outputSchema.safeParse({ success: true, id: ID }).success).to.equal(true);
         }
 
-        expect(
-            registered.get('update_filter').config.inputSchema.safeParse({ filter: ID, action: { targets: ['https://bad.example'] } }).success
-        ).to.equal(false);
+        expect(registered.get('update_filter').config.inputSchema.safeParse({ filter: ID, action: { targets: ['https://bad.example'] } }).success).to.equal(
+            false
+        );
     });
 
     it('returns mailbox details without a response ID for both path and ID lookups', async () => {
@@ -117,9 +117,9 @@ describe('MCP resource tools', () => {
         ]);
 
         expect(registered.get('update_address_register_entry').config.inputSchema.safeParse({ id: ID, disabled: true }).success).to.equal(true);
-        expect(
-            registered.get('update_address_register_entry').config.inputSchema.safeParse({ id: ID, disabled: true, address: 'a@b.c' }).success
-        ).to.equal(false);
+        expect(registered.get('update_address_register_entry').config.inputSchema.safeParse({ id: ID, disabled: true, address: 'a@b.c' }).success).to.equal(
+            false
+        );
     });
 
     it('uses the API-required address register search and bounded limit default', () => {
@@ -137,9 +137,12 @@ describe('MCP resource tools', () => {
         const parsed = schema.parse({ label: ' Important ' });
         expect(parsed.searchable).to.equal(true);
         expect(schema.safeParse({ label: '.' }).success).to.equal(false);
-        return registered.get('get_label_counters').handler(parsed).then(() => {
-            expect(calls).to.deep.equal([['get', '/label-counters/%20Important%20', { searchable: true }]]);
-        });
+        return registered
+            .get('get_label_counters')
+            .handler(parsed)
+            .then(() => {
+                expect(calls).to.deep.equal([['get', '/label-counters/%20Important%20', { searchable: true }]]);
+            });
     });
 
     it('preserves label names exactly for create and rename', async () => {

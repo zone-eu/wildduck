@@ -43,7 +43,11 @@ describe('MCP binary downloads', () => {
 
     it('returns exact binary windows and cancels a stream with unread content', async () => {
         const { reader, calls, cancelled } = fixture(
-            [[0, 1], [2, 255, 4, 5], [6, 7]],
+            [
+                [0, 1],
+                [2, 255, 4, 5],
+                [6, 7]
+            ],
             { 'content-type': 'application/pdf', 'content-length': '8' }
         );
 
@@ -96,7 +100,10 @@ describe('MCP binary downloads', () => {
             expect(err.responseCode).to.equal(404);
         }
 
-        for (const [declared, maxBytes] of [['100', 100], ['3', 1]]) {
+        for (const [declared, maxBytes] of [
+            ['100', 100],
+            ['3', 1]
+        ]) {
             const { reader } = fixture(['short'], { 'content-length': declared });
 
             try {

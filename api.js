@@ -384,9 +384,12 @@ function createApp(options = {}) {
         }
 
         if (permission && (permission.attributes.length !== 1 || permission.attributes[0] !== '*')) {
-            const writeParams = { ...request.params };
-            // The account selector has already passed the ownership check.
-            delete writeParams.user;
+            // Only what the caller sent is a write: path parameters select the target and schema
+            // defaults are added by validation. `in` keeps fields inherited through a "__proto__" key.
+            const { pathParams = {} } = request.routeOptions.config.validationObjs;
+            const writeParams = Object.fromEntries(
+                Object.entries(request.params).filter(([key]) => key in request.rawParams && !Object.hasOwn(pathParams, key))
+            );
             if (!util.isDeepStrictEqual(writeParams, roles.filterFields(permission, writeParams))) {
                 return reply.code(403).send({ error: 'MCP cannot write excluded attributes', code: 'MissingPrivileges' });
             }

@@ -101,25 +101,20 @@ describe('MCP service integration', function () {
             subject: 'Quarterly invoice',
             text: 'Please review the attached invoice. '.repeat(20),
             html: '<p>Please review</p><script>steal()</script><img src="https://tracker.example/pixel.gif">',
-        attachments: [
-            {
-                filename: 'invoice.bin',
-                contentType: 'application/octet-stream',
-                content: 'AAECAwQ=',
-                encoding: 'base64'
-            }
-        ],
+            attachments: [
+                {
+                    filename: 'invoice.bin',
+                    contentType: 'application/octet-stream',
+                    content: 'AAECAwQ=',
+                    encoding: 'base64'
+                }
+            ],
             unseen: true
         });
 
         ({ token: masterToken } = await api('POST', '/authenticate', { username, password: 'Secret123Secret', token: true }));
         token = await api('POST', `/users/${user.id}/mcp-tokens`, { description: 'integration', role: 'mcp:read' });
-        writeToken = await api(
-            'POST',
-            `/users/${user.id}/mcp-tokens`,
-            { description: 'write integration', role: 'mcp:write_partial' },
-            masterToken
-        );
+        writeToken = await api('POST', `/users/${user.id}/mcp-tokens`, { description: 'write integration', role: 'mcp:write_partial' }, masterToken);
         fullWriteToken = await api('POST', `/users/${user.id}/mcp-tokens`, { description: 'full write integration', role: 'mcp:write' }, masterToken);
         sendToken = await api('POST', `/users/${user.id}/mcp-tokens`, { description: 'send integration', role: 'mcp:send' }, masterToken);
 
@@ -218,9 +213,7 @@ describe('MCP service integration', function () {
     it('advertises exactly the read tools the access level allows', async () => {
         let tools = await client.listTools();
 
-        expect(tools.tools.map(tool => tool.name).sort()).to.deep.equal(
-            TOOL_NAMES.filter(name => TOOL_LEVELS[name].includes('mcp:read')).sort()
-        );
+        expect(tools.tools.map(tool => tool.name).sort()).to.deep.equal(TOOL_NAMES.filter(name => TOOL_LEVELS[name].includes('mcp:read')).sort());
         for (let tool of tools.tools) {
             expect(tool.annotations.readOnlyHint, tool.name).to.equal(true);
         }
@@ -342,7 +335,10 @@ describe('MCP service integration', function () {
 
     it('filters metadata from direct filter reads for both roles', async () => {
         let created = await api('POST', `/users/${user.id}/filters`, {
-            name: 'Private metadata', query: {}, action: {}, metaData: { private: 'hidden' }
+            name: 'Private metadata',
+            query: {},
+            action: {},
+            metaData: { private: 'hidden' }
         });
         for (let credential of [token.token, writeToken.token]) {
             let response = await authedWith(credential, '/filters?metaData=true');
@@ -421,9 +417,13 @@ describe('MCP service integration', function () {
     it('preserves filter limits and validates label references through MCP', async () => {
         let writeClient = await connectClient(writeToken.token);
         try {
-            let invalidLabel = await writeClient.callTool({ name: 'create_filter', arguments: {
-                query: {}, action: { labels: [new ObjectId().toString()] }
-            } });
+            let invalidLabel = await writeClient.callTool({
+                name: 'create_filter',
+                arguments: {
+                    query: {},
+                    action: { labels: [new ObjectId().toString()] }
+                }
+            });
             expect(invalidLabel.isError).to.equal(true);
             expect(invalidLabel.content[0].text).to.include('LabelNotFound');
             let userId = new ObjectId(user.id);
@@ -436,7 +436,9 @@ describe('MCP service integration', function () {
                 expect(limited.content[0].text).to.include('TooMany');
                 expect(await db.database.collection('filters').countDocuments({ user: userId })).to.equal(count);
             } finally {
-                await db.users.collection('users').updateOne({ _id: userId }, original.filters === undefined ? { $unset: { filters: '' } } : { $set: { filters: original.filters } });
+                await db.users
+                    .collection('users')
+                    .updateOne({ _id: userId }, original.filters === undefined ? { $unset: { filters: '' } } : { $set: { filters: original.filters } });
             }
         } finally {
             await writeClient.close();
@@ -487,8 +489,7 @@ describe('MCP service integration', function () {
         const role = { _id: 'mcp:write' };
         const { permissions } = await roles.findOne(role);
         const headers = { Authorization: `Bearer ${fullWriteToken.token}`, 'Content-Type': 'application/json' };
-        const request = (target, method, body) =>
-            fetch(`${API}/users/${target}/mailboxes`, { method, headers, body: body && JSON.stringify(body) });
+        const request = (target, method, body) => fetch(`${API}/users/${target}/mailboxes`, { method, headers, body: body && JSON.stringify(body) });
 
         try {
             await roles.updateOne(role, { $set: { 'permissions.mailboxes.read:any': ['*'], 'permissions.mailboxes.create:any': ['*'] } });
@@ -653,6 +654,65 @@ describe('MCP service integration', function () {
         expect((await denied.json()).code).to.equal('MissingPrivileges');
     });
 
+    it('ignores path parameters and schema defaults when applying write allowlists', async () => {
+        const personal = await api(
+            'POST',
+            `/users/${user.id}/mcp-tokens`,
+            {
+                description: 'Partial field grants',
+                permissions: {
+                    labels: { 'update:own': ['name'] },
+                    mailboxes: { 'create:own': ['path'], 'update:own': ['subscribed'] },
+                    filters: { 'create:own': ['name', 'query', 'action'] }
+                }
+            },
+            masterToken
+        );
+        const label = await api('POST', `/users/${user.id}/labels`, { name: `Allowlist ${new ObjectId()}` });
+        const labelName = `Renamed ${new ObjectId()}`;
+        const mailboxPath = `Allowlist ${new ObjectId()}`;
+        const created = [];
+
+        const writeClient = await connectClient(personal.token);
+        try {
+            const call = async (name, args) => {
+                const result = await writeClient.callTool({ name, arguments: args });
+                expect(result.isError, `${name}: ${result.content[0].text}`).to.not.equal(true);
+                return result.structuredContent;
+            };
+            await call('rename_label', { label: label.id, name: labelName });
+            const mailbox = await call('create_mailbox', { path: mailboxPath });
+            created.push(`/mailboxes/${mailbox.id}`);
+            await call('update_mailbox', { mailbox: mailbox.id, subscribed: false });
+            const filter = await call('create_filter', { name: 'Allowlist', query: { subject: 'allowlist' }, action: { seen: true } });
+            created.push(`/filters/${filter.id}`);
+
+            const stored = (await api('GET', `/users/${user.id}/filters`)).results.find(entry => entry.id === filter.id);
+            expect(stored.disabled).to.equal(false);
+
+            // a field the caller does send still has to be granted, wherever it is carried
+            for (const [method, path, body] of [
+                ['PUT', `/labels/${label.id}`, { name: labelName, metaData: { private: true } }],
+                ['PUT', `/mailboxes/${mailbox.id}?hidden=true`, { subscribed: true }],
+                ['POST', '/mailboxes', { path: `${mailboxPath} hidden`, hidden: false }],
+                ['PUT', `/mailboxes/${mailbox.id}`, { subscribed: true, hidden: true }]
+            ]) {
+                const denied = await authedWith(personal.token, path, {
+                    method,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body)
+                });
+                expect(denied.status, `${method} ${path}`).to.equal(403);
+                expect((await denied.json()).code).to.equal('MissingPrivileges');
+            }
+        } finally {
+            await writeClient.close();
+            for (const path of created.concat(`/labels/${label.id}`, `/mcp-tokens/${personal.id}`)) {
+                await api('DELETE', `/users/${user.id}${path}`);
+            }
+        }
+    });
+
     it('reads the account and its mailboxes', async () => {
         let account = await client.callTool({ name: 'get_account', arguments: {} });
         expect(account.isError).to.not.equal(true);
@@ -690,9 +750,11 @@ describe('MCP service integration', function () {
         for (let counters of [false, true]) {
             let response = await authed(`/labels?counters=${counters}`);
             expect(response.status).to.equal(200);
-            expect((await response.json()).labels.find(entry => entry.id === label.id)).to.deep.equal(
-                { id: label.id, name: 'Empty MCP label', ...(counters ? { total: 0, unseen: 0 } : {}) }
-            );
+            expect((await response.json()).labels.find(entry => entry.id === label.id)).to.deep.equal({
+                id: label.id,
+                name: 'Empty MCP label',
+                ...(counters ? { total: 0, unseen: 0 } : {})
+            });
         }
     });
 
@@ -863,29 +925,14 @@ describe('MCP service integration', function () {
                 let catalog = await connected.listTools();
                 let names = catalog.tools.map(entry => entry.name);
                 expect(connected.getInstructions().includes('submit stored drafts')).to.equal(credential.role === 'mcp:send');
-                expect(names.sort()).to.deep.equal(
-                    TOOL_NAMES.filter(name => TOOL_LEVELS[name].includes(credential.role)).sort()
-                );
-                for (let name of [
-                    'update_message',
-                    'delete_message',
-                    'create_label',
-                    'update_filter',
-                    'update_mailbox',
-                    'create_address'
-                ]) {
+                expect(names.sort()).to.deep.equal(TOOL_NAMES.filter(name => TOOL_LEVELS[name].includes(credential.role)).sort());
+                for (let name of ['update_message', 'delete_message', 'create_label', 'update_filter', 'update_mailbox', 'create_address']) {
                     expect(names, credential.role).to.include(name);
                 }
                 for (let name of ['send_draft', 'forward_message', 'update_outbound_message']) {
                     expect(names.includes(name), `${credential.role} ${name}`).to.equal(credential.role === 'mcp:send');
                 }
-                for (let name of [
-                    'send_message',
-                    'restore_message',
-                    'upload_file',
-                    'update_account_settings',
-                    'create_mcp_token'
-                ]) {
+                for (let name of ['send_message', 'restore_message', 'upload_file', 'update_account_settings', 'create_mcp_token']) {
                     expect(names, credential.role).to.not.include(name);
                 }
             } finally {
@@ -973,7 +1020,10 @@ describe('MCP service integration', function () {
         let filter = await api('POST', `/users/${user.id}/filters`, { name: 'No forwarding from MCP', query: {}, action: {} });
         for (let credential of [token, writeToken, fullWriteToken, sendToken]) {
             for (let targets of [['forward@example.com'], [], null]) {
-                for (let [method, path] of [['POST', '/filters'], ['PUT', `/filters/${filter.id}`]]) {
+                for (let [method, path] of [
+                    ['POST', '/filters'],
+                    ['PUT', `/filters/${filter.id}`]
+                ]) {
                     let result = await authedWith(credential.token, path, {
                         method,
                         headers: { 'Content-Type': 'application/json' },
@@ -984,7 +1034,10 @@ describe('MCP service integration', function () {
             }
             // Preserve __proto__ as an own JSON key until REST normalization. Object
             // literals would change the test object's prototype before it is serialized.
-            for (let [method, path] of [['POST', '/filters'], ['PUT', `/filters/${filter.id}`]]) {
+            for (let [method, path] of [
+                ['POST', '/filters'],
+                ['PUT', `/filters/${filter.id}`]
+            ]) {
                 let result = await authedWith(credential.token, path, {
                     method,
                     headers: { 'Content-Type': 'application/json' },
@@ -1181,9 +1234,7 @@ describe('MCP service integration', function () {
         expect(source.isError, JSON.stringify(source.content)).to.not.equal(true);
         let raw = await authed(`/mailboxes/${inbox.id}/messages/${uid}/message.eml`);
         expect(raw.status).to.equal(200);
-        expect(Buffer.from(source.structuredContent.data, 'base64')).to.deep.equal(
-            Buffer.from(await raw.arrayBuffer()).subarray(0, 64)
-        );
+        expect(Buffer.from(source.structuredContent.data, 'base64')).to.deep.equal(Buffer.from(await raw.arrayBuffer()).subarray(0, 64));
         expect((await api('GET', `/users/${user.id}/mailboxes/${inbox.id}/messages/${uid}`)).seen).to.equal(false);
     });
 
