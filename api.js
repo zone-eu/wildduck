@@ -438,7 +438,7 @@ function createApp(options = {}) {
         if (config.api.accessToken) {
             tokenRequired = true;
             if (config.api.accessToken === accessToken) {
-                request.role = await roles.forUser('root');
+                request.role = await roles.forUser('root', {}, db.users, 'root');
                 request.user = 'root';
                 return;
             }
@@ -637,7 +637,18 @@ function createApp(options = {}) {
                             {
                                 _id: new ObjectId(request.user)
                             },
-                            { projection: { authVersion: true, disabled: true, suspended: true, role: true, permissions: true } }
+                            {
+                                projection: {
+                                    authVersion: true,
+                                    disabled: true,
+                                    suspended: true,
+                                    role: true,
+                                    permissions: true,
+                                    apiMaxDownload: true,
+                                    maxLabels: true,
+                                    archiveTime: true
+                                }
+                            }
                         );
                         let userAuthVersion = Number(userData && userData.authVersion) || 0;
                         if (!userData || tokenAuthVersion < userAuthVersion) {
@@ -651,7 +662,8 @@ function createApp(options = {}) {
                     }
 
                     try {
-                        request.role = await roles.forUser(tokenData.role, userData);
+                        request.userData = userData;
+                        request.role = await roles.forUser(tokenData.role, userData, db.users, tokenHash);
                     } catch (err) {
                         if (err.responseCode >= 500) {
                             // a failed lookup says nothing about the token, the client must not discard it
@@ -671,7 +683,7 @@ function createApp(options = {}) {
         }
 
         // allow all
-        request.role = await roles.forUser('root');
+        request.role = await roles.forUser('root', {}, db.users, 'root');
         request.user = 'root';
     });
 
