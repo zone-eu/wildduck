@@ -19,6 +19,52 @@ describe('#packMessageRange', function () {
     it('should return mixed ranges', function () {
         expect(imapTools.packMessageRange([1, 3, 4, 6, 8, 9, 10, 11, 13])).to.equal('1,3:4,6,8:11,13');
     });
+
+    it('should sort the list and keep duplicates apart', function () {
+        expect(imapTools.packMessageRange([4, 3, 9, 3])).to.equal('3,3:4,9');
+        expect(imapTools.packMessageRange(7)).to.equal('7');
+        expect(imapTools.packMessageRange([])).to.equal('');
+    });
+
+    it('should pack a very long list', function () {
+        this.timeout(5000); // eslint-disable-line no-invalid-this
+        let size = 1000 * 1000;
+        expect(imapTools.packMessageRange(Array.from({ length: size }, (_, i) => i + 1))).to.equal('1:' + size);
+        expect(imapTools.packMessageRange(Array.from({ length: size }, (_, i) => 2 * i + 1)).split(',')).to.have.length(size);
+    });
+});
+
+describe('#getSequenceNumber', function () {
+    it('should find the position of a message', function () {
+        let uidList = [3, 5, 9];
+        expect(uidList.map(uid => imapTools.getSequenceNumber(uidList, uid))).to.deep.equal([1, 2, 3]);
+        expect([1, 4, 10].map(uid => imapTools.getSequenceNumber(uidList, uid))).to.deep.equal([0, 0, 0]);
+        expect(imapTools.getSequenceNumber([], 1)).to.equal(0);
+    });
+
+    it('should convert the UIDs of a large mailbox', function () {
+        this.timeout(5000); // eslint-disable-line no-invalid-this
+        let uidList = Array.from({ length: 1000 * 1000 }, (_, i) => 2 * i + 1);
+        expect(uidList.every((uid, i) => imapTools.getSequenceNumber(uidList, uid) === i + 1)).to.be.true;
+    });
+});
+
+describe('#generateFolderListing', function () {
+    it('should add missing parent folders', function () {
+        expect(imapTools.generateFolderListing([{ path: 'a/b/c' }, { path: 'a/b/d' }]).map(folder => [folder.path, folder.flags])).to.have.deep.members([
+            ['INBOX', ['\\HasNoChildren']],
+            ['a', ['\\Noselect', '\\HasChildren']],
+            ['a/b', ['\\Noselect', '\\HasChildren']],
+            ['a/b/c', ['\\HasNoChildren']],
+            ['a/b/d', ['\\HasNoChildren']]
+        ]);
+    });
+
+    it('should list many deep folders without a common parent', function () {
+        this.timeout(10000); // eslint-disable-line no-invalid-this
+        let folders = Array.from({ length: 1500 }, (_, i) => ({ path: `${i}/` + 'x/'.repeat(118) + 'x' }));
+        expect(imapTools.generateFolderListing(folders)).to.have.length(1500 * 120 + 1);
+    });
 });
 
 describe('#filterFolders', function () {

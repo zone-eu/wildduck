@@ -3,7 +3,8 @@
 
 'use strict';
 
-const parseQueryTerms = require('../lib/commands/search').parseQueryTerms;
+const searchCommand = require('../lib/commands/search');
+const parseQueryTerms = searchCommand.parseQueryTerms;
 const matchSearchQuery = require('../lib/search').matchSearchQuery;
 const Indexer = require('../lib/indexer/indexer');
 const indexer = new Indexer();
@@ -744,6 +745,55 @@ describe('UID SEARCH parse performance', function () {
         expect(parsed.query[0].key).to.equal('uid');
         expect(parsed.query[0].value).to.have.length(hugeUidList.length);
         expect(elapsedMs).to.be.below(3000);
+    });
+});
+
+describe('Sequence set limit', function () {
+    const uidList = Array.from({ length: 200 * 1000 }, (_, i) => i + 1);
+    // all different, so the sets can not share a list
+    const ranges = count => Array.from({ length: count }, (_, i) => i + 1 + ':*');
+
+    it('should accept several sets that cover the entire mailbox', function () {
+        expect(parseQueryTerms(ranges(10), uidList).query).to.have.length(10);
+        expect(parseQueryTerms(Array(3000).fill('5'), uidList).query).to.have.length(3000);
+    });
+
+    it('should not limit the number of sets in a small mailbox', function () {
+        expect(parseQueryTerms(ranges(100).concat(Array(3000).fill('1:*')), uidList.slice(0, 100)).query).to.have.length(3100);
+    });
+
+    it('should handle a long query that matches few messages', function () {
+        this.timeout(5000);
+        let hugeUidList = Array.from({ length: 1000 * 1000 }, (_, i) => i + 1);
+        let count = 50 * 1000;
+        expect(parseQueryTerms(Array(count).fill('5'), hugeUidList).query).to.have.length(count);
+        expect(parseQueryTerms(Array(count).fill(['UID', '900000,4000000000']).flat(), hugeUidList).query).to.have.length(count);
+        expect(parseQueryTerms(Array(count * 4).fill('SEEN'), hugeUidList).query).to.have.length(count * 4);
+    });
+
+    it('should refuse a query that resolves to too many messages', function () {
+        for (let terms of [ranges(1000), ranges(1000).flatMap(range => ['UID', range]), ranges(1000).flatMap(range => ['NOT', range])]) {
+            expect(() => parseQueryTerms(terms, uidList))
+                .to.throw(Error, 'Too many messages in sequence sets')
+                .with.property('code', 'LIMIT');
+        }
+    });
+
+    it('should respond with NO [LIMIT]', function (done) {
+        let connection = {
+            _server: {
+                onSearch() {
+                    done(new Error('Search was not refused'));
+                }
+            },
+            selected: { uidList }
+        };
+        searchCommand.handler.call(connection, { command: 'SEARCH', attributes: ranges(1000).map(value => ({ type: 'ATOM', value })) }, (err, response) => {
+            expect(err).to.not.exist;
+            expect(response.response).to.equal('NO');
+            expect(response.code).to.equal('LIMIT');
+            done();
+        });
     });
 });
 

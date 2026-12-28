@@ -75,6 +75,19 @@ describe('ENVELOPE', function () {
         expect(noFrom[4]).to.be.null;
     });
 
+    it('handles a long list of groups', function () {
+        this.timeout(5000); // eslint-disable-line no-invalid-this
+        let count = 100 * 1000;
+        let envelope = createEnvelope({ to: Array.from({ length: count }, () => ({ name: 'a', group: [{ name: '', address: 'b@c.d' }] })) });
+        // start marker, address and end marker for each group
+        expect(envelope[5]).to.have.length(3 * count);
+        expect(envelope[5].slice(-3)).to.deep.equal([
+            [null, null, Buffer.from('a'), null],
+            [null, null, Buffer.from('b'), Buffer.from('c.d')],
+            [null, null, null, null]
+        ]);
+    });
+
     it('encodes group syntax with start and end markers', function () {
         let envelope = envelopeOf(['To: Friends: a@b.c, Dee <d@e.f>;, x@y.z']);
         expect(envelope[5]).to.deep.equal([[null, null, Buffer.from('Friends'), null], addr(null, 'a', 'b.c'), addr('Dee', 'd', 'e.f'), [null, null, null, null], addr(null, 'x', 'y.z')]);
