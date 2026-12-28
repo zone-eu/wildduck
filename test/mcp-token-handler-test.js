@@ -342,10 +342,7 @@ describe('MCP token handler', () => {
 
         const issuerRole = await roles.forUser('user', fixture.user, fixture.database);
         delete fixture.user.role;
-        await expectCode(
-            fixture.handler.create(fixture.user._id, { description: 'Send drafts', permissions, mcpSend: true, issuerRole }),
-            'MissingPrivileges'
-        );
+        await expectCode(fixture.handler.create(fixture.user._id, { description: 'Send drafts', permissions, mcpSend: true, issuerRole }), 'MissingPrivileges');
     });
 
     it('requires reissuing personal tokens created without a grant snapshot', async () => {

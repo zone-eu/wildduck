@@ -116,8 +116,15 @@ describe('Per-user limits API', function () {
         for (const field of ['maxMessageSize', 'maxAttachmentSize']) {
             expect(userData).not.to.have.property(field);
             expect(userData.limits).not.to.have.property(field);
-            for (const [method, url] of [['PUT', `/users/${user}`], ['POST', '/users']]) {
-                const response = await app.inject({ method, url, payload: method === 'POST' ? { username: 'unused-size-field', password: 'test-password', [field]: 128 } : { [field]: 128 } });
+            for (const [method, url] of [
+                ['PUT', `/users/${user}`],
+                ['POST', '/users']
+            ]) {
+                const response = await app.inject({
+                    method,
+                    url,
+                    payload: method === 'POST' ? { username: 'unused-size-field', password: 'test-password', [field]: 128 } : { [field]: 128 }
+                });
                 expect(response.statusCode).to.equal(400);
                 expect(response.json().code).to.equal('InputValidationError');
                 expect(JSON.stringify(response.json().details)).to.include(field);
@@ -178,7 +185,10 @@ describe('Per-user limits API', function () {
         const defaultArchiveTime = settings[0].value;
 
         const upload = () => call(app, 'POST', messagesUrl, { subject: 'Archive expiry', text: 'Archive expiry test' });
-        for (const [archiveTime, expected] of [[overrides.archiveTime, overrides.archiveTime], [0, defaultArchiveTime]]) {
+        for (const [archiveTime, expected] of [
+            [overrides.archiveTime, overrides.archiveTime],
+            [0, defaultArchiveTime]
+        ]) {
             await call(app, 'PUT', `/users/${user}`, { archiveTime });
             const { message } = await upload();
             await call(app, 'DELETE', `${messagesUrl}/${message.id}`);
@@ -195,5 +205,4 @@ describe('Per-user limits API', function () {
             }
         }
     });
-
 });

@@ -37,7 +37,20 @@ function createReader(overrides = {}) {
             return { id: 1, mailbox: MAILBOX_ID, thread: 'th', from: null, to: [], cc: [], bcc: [], subject: 's', attachments: [], text: 'body text' };
         },
         async listFilters() {
-            return { success: true, limits: { allowed: 10, used: 1 }, results: [{ id: 'f1', query: [['from', 'alice']], action: [['seen', 'true']], originalQuery: { from: 'alice' }, originalAction: { seen: true }, disabled: false }] };
+            return {
+                success: true,
+                limits: { allowed: 10, used: 1 },
+                results: [
+                    {
+                        id: 'f1',
+                        query: [['from', 'alice']],
+                        action: [['seen', 'true']],
+                        originalQuery: { from: 'alice' },
+                        originalAction: { seen: true },
+                        disabled: false
+                    }
+                ]
+            };
         },
         async getAutoreply() {
             return { success: true, status: false, name: '', subject: '', text: '', html: '', created: '2026-01-01T00:00:00.000Z' };
@@ -84,7 +97,16 @@ describe('MCP tools', () => {
         expect(filters.config.inputSchema.safeParse({ user: 'other' }).success).to.equal(false);
         expect((await filters.handler({})).structuredContent).to.deep.equal({
             limits: { allowed: 10, used: 1 },
-            filters: [{ id: 'f1', query: [['from', 'alice']], action: [['seen', 'true']], originalQuery: { from: 'alice' }, originalAction: { seen: true }, disabled: false }]
+            filters: [
+                {
+                    id: 'f1',
+                    query: [['from', 'alice']],
+                    action: [['seen', 'true']],
+                    originalQuery: { from: 'alice' },
+                    originalAction: { seen: true },
+                    disabled: false
+                }
+            ]
         });
         expect(autoreply.config.inputSchema.safeParse({}).success).to.equal(true);
         expect(autoreply.config.inputSchema.safeParse({ account: 'other' }).success).to.equal(false);
@@ -96,12 +118,23 @@ describe('MCP tools', () => {
         expect(readTools.registered).to.not.include.members(['create_filter', 'create_mailbox', 'set_autoreply']);
 
         let calls = [];
-        let { tools, registered } = register(createReader({
-            role: 'mcp:write_partial',
-            async createFilter(value) { calls.push(['filter', value]); return { success: true, id: 'f1' }; },
-            async createMailbox(value) { calls.push(['mailbox', value]); return { success: true, id: 'm1' }; },
-            async setAutoreply(value) { calls.push(['autoreply', value]); return { success: true, id: 'a1' }; }
-        }));
+        let { tools, registered } = register(
+            createReader({
+                role: 'mcp:write_partial',
+                async createFilter(value) {
+                    calls.push(['filter', value]);
+                    return { success: true, id: 'f1' };
+                },
+                async createMailbox(value) {
+                    calls.push(['mailbox', value]);
+                    return { success: true, id: 'm1' };
+                },
+                async setAutoreply(value) {
+                    calls.push(['autoreply', value]);
+                    return { success: true, id: 'a1' };
+                }
+            })
+        );
         expect(registered).to.have.members(TOOL_NAMES.filter(name => TOOL_LEVELS[name].includes('mcp:write_partial')));
         let filter = tools.get('create_filter');
         expect(filter.config.annotations).to.include({ readOnlyHint: false, destructiveHint: true, openWorldHint: false, idempotentHint: false });
@@ -125,8 +158,8 @@ describe('MCP tools', () => {
         expect(autoreply.config.inputSchema.safeParse({ status: true, extra: 1 }).success).to.equal(false);
         await autoreply.handler(autoreply.config.inputSchema.parse({ status: true }));
         expect(calls).to.deep.equal([
-            ['filter', { name: 'n', query: { from: 'example' }, action: { seen: true }, disabled: false }],
-            ['mailbox', { path: 'Projects', hidden: false, retention: undefined, encryptMessages: false }],
+            ['filter', { name: 'n', query: { from: 'example' }, action: { seen: true }, disabled: undefined }],
+            ['mailbox', { path: 'Projects', hidden: undefined, retention: undefined, encryptMessages: undefined }],
             ['autoreply', { status: true }]
         ]);
     });
@@ -323,10 +356,14 @@ describe('MCP tools', () => {
     it('returns expected creation errors with a bounded message', async () => {
         let err = new Error('x'.repeat(1000));
         err.code = 'ALREADYEXISTS';
-        let { tools } = register(createReader({
-            role: 'mcp:write_partial',
-            async createMailbox() { throw err; }
-        }));
+        let { tools } = register(
+            createReader({
+                role: 'mcp:write_partial',
+                async createMailbox() {
+                    throw err;
+                }
+            })
+        );
 
         let tool = tools.get('create_mailbox');
         let result = await tool.handler(tool.config.inputSchema.parse({ path: 'Projects' }));

@@ -162,12 +162,22 @@ describe('Scoped MCP token exchange', function () {
     });
 
     it('selects the opt-in role for direct login and master exchange, and rejects invalid selections', async () => {
-        const direct = await server.post('/authenticate').send({
-            username: account.username, password: account.password, scope: 'mcp', token: true, mcpRole: 'mcp:write_partial'
-        }).expect(200);
+        const direct = await server
+            .post('/authenticate')
+            .send({
+                username: account.username,
+                password: account.password,
+                scope: 'mcp',
+                token: true,
+                mcpRole: 'mcp:write_partial'
+            })
+            .expect(200);
         const master = await loginMaster(account);
-        const exchanged = await server.post('/authenticate/mcp').set('Authorization', `Bearer ${master.token}`)
-            .send({ mcpRole: 'mcp:write_partial' }).expect(200);
+        const exchanged = await server
+            .post('/authenticate/mcp')
+            .set('Authorization', `Bearer ${master.token}`)
+            .send({ mcpRole: 'mcp:write_partial' })
+            .expect(200);
         for (const session of [direct.body, exchanged.body]) {
             const data = await db.redis.hgetall(McpTokenHandler.sessionKey(session.token));
             expect(data.role).to.equal('mcp:write_partial');
@@ -208,11 +218,7 @@ describe('Scoped MCP token exchange', function () {
         const permissions = { mailboxes: { 'read:own': ['path'] } };
 
         for (const mcpRole of ['mcp:write_partial', 'mcp:read', 'mcp:write', 'mcp:send']) {
-            const { body } = await server
-                .post('/authenticate/mcp')
-                .set('Authorization', `Bearer ${master.token}`)
-                .send({ mcpRole, permissions })
-                .expect(200);
+            const { body } = await server.post('/authenticate/mcp').set('Authorization', `Bearer ${master.token}`).send({ mcpRole, permissions }).expect(200);
             const { tools, instructions } = await getSessionCapabilities(body.token);
 
             expect(tools, mcpRole).to.have.members(['list_mailboxes', 'get_mailbox']);
