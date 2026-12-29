@@ -684,7 +684,18 @@ function createApp(options = {}) {
                             {
                                 _id: new ObjectId(request.user)
                             },
-                            { projection: { authVersion: true, disabled: true, suspended: true, role: true, permissions: true } }
+                            {
+                                projection: {
+                                    authVersion: true,
+                                    disabled: true,
+                                    suspended: true,
+                                    role: true,
+                                    permissions: true,
+                                    apiMaxDownload: true,
+                                    maxLabels: true,
+                                    archiveTime: true
+                                }
+                            }
                         );
                         let userAuthVersion = Number(userData && userData.authVersion) || 0;
                         if (!userData || tokenAuthVersion < userAuthVersion) {
@@ -698,6 +709,7 @@ function createApp(options = {}) {
                     }
 
                     try {
+                        request.userData = userData;
                         request.role = await roles.forUser(tokenData.role, userData);
                     } catch (err) {
                         if (err.responseCode >= 500) {
