@@ -117,6 +117,24 @@ describe('Per-user limits API', function () {
         expect(await getUsed()).to.deep.equal(initial);
     });
 
+    for (const [path, collection, limit, payload] of [
+        ['asps', 'asps', 'maxApplicationPasswords', { description: 'Usage expiry', scopes: ['imap'] }],
+        ['mcp-tokens', 'mcptokens', 'maxMcpTokens', { description: 'Usage expiry', role: 'mcp:read' }]
+    ]) {
+        it(`refreshes ${path} usage after expiry and replacement`, async () => {
+            const url = `/users/${user}/${path}`;
+            const expired = await call(app, 'POST', url, payload);
+            await call(app, 'GET', `/users/${user}`);
+            await db.users.collection(collection).deleteOne({ _id: new ObjectId(expired.id) });
+
+            const replacement = await call(app, 'POST', url, payload);
+            const { limits } = await call(app, 'GET', `/users/${user}`);
+            await call(app, 'DELETE', `${url}/${replacement.id}`);
+
+            expect(limits[limit].used).to.equal(1);
+        });
+    }
+
     it('does not allow an account to change its own allowances', async () => {
         await call(app, 'PUT', `/users/${user}`, Object.fromEntries(USER_LIMIT_FIELDS.map(field => [field, 999999])), ownToken.accessToken);
         const stored = await db.users.collection('users').findOne({ _id: new ObjectId(user) });

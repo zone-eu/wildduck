@@ -14,7 +14,7 @@ Administrators can set these fields through `POST /users` and `PUT /users/:user`
 | `archiveTime` | `const:archive:time`, then `ARCHIVE_TIME` (25 days) | Retention in milliseconds for newly archived deleted messages |
 | `apiMaxDownload` | `const:max:api:download`, then `MAX_API_DOWNLOAD` (0, unlimited) | API attachment and uploaded-file response bytes per 24 hours |
 
-User details cache mailbox, label, filter, application password and persistent MCP token counts like mailbox totals. Each creation or deletion adjusts an existing Redis count and refreshes its 24-hour expiry. Automatic MongoDB expiry and direct database edits bypass these adjustments, so displayed counts can drift until the key expires after 24 hours without further changes. Creation checks still use MongoDB.
+User details cache mailbox, label, filter, application password, and persistent MCP token counts in Redis for 24 hours. Creating or deleting a mailbox, label, or filter adjusts its cached count and refreshes the expiry. Creating or deleting an application password or persistent MCP token clears the cached count for that resource, so the next user details request counts it in MongoDB. Automatic MongoDB expiry and direct database edits leave cached counts in place. Creation checks still use MongoDB.
 
 Positive count overrides replace deployment defaults. Label allocation remains capped at `MAX_LABELS`, and the existing global message-size ceiling still applies. IMAP APPEND, LMTP, HTTP parsers and multipart/schema byte limits retain their deployment-wide ceilings.
 
