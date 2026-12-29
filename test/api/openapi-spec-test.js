@@ -8,6 +8,7 @@
 
 const fs = require('fs');
 const Path = require('path');
+const Ajv = require('ajv');
 const chai = require('chai');
 const fastify = require('fastify');
 const { buildApp } = require('./_inprocess');
@@ -95,6 +96,19 @@ describe('API OpenAPI specification', function () {
         };
         walk(spec, '');
         expect(leaked).to.deep.equal([]);
+    });
+
+    it('documents that MCP token creation requires a role or permissions', () => {
+        const { schema } = spec.paths['/users/{user}/mcp-tokens'].post.requestBody.content['application/json'];
+        const validate = new Ajv({ validateFormats: false }).compile(schema);
+        const description = 'MCP token';
+        const role = 'mcp:read';
+        const permissions = { messages: { 'read:own': ['*'] } };
+
+        expect(validate({ description })).to.equal(false);
+        expect(validate({ description, role })).to.equal(true);
+        expect(validate({ description, permissions })).to.equal(true);
+        expect(validate({ description, role, permissions })).to.equal(true);
     });
 
     it('refuses a request body on a DELETE route, OpenAPI would drop it from the docs', async () => {

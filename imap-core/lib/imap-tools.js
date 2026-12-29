@@ -3,8 +3,9 @@
 const Indexer = require('./indexer/indexer');
 const imapHandler = require('./handler/imap-handler');
 const imapFormalSyntax = require('./handler/imap-formal-syntax');
+const compileListPattern = require('./list-pattern');
+const domainToASCII = require('./domain-to-ascii');
 const libmime = require('libmime');
-const punycode = require('punycode.js');
 const iconv = require('iconv-lite');
 
 // RFC 3501 5.4: "If a server has an inactivity autologout timer, the duration of that timer MUST be
@@ -263,7 +264,7 @@ module.exports.normalizeMailbox = function (mailbox, utf7Encoded) {
 
 module.exports.generateFolderListing = function (folders) {
     let items = new Map();
-    let parents = [];
+    let parents = new Set();
 
     folders.forEach(folder => {
         let item;
@@ -288,9 +289,7 @@ module.exports.generateFolderListing = function (folders) {
 
         while (parent.length) {
             parentPath = parent.join('/');
-            if (parent && parents.indexOf(parentPath) < 0) {
-                parents.push(parentPath);
-            }
+            parents.add(parentPath);
             parent.pop();
         }
 
@@ -368,27 +367,45 @@ module.exports.generateFolderListing = function (folders) {
 };
 
 module.exports.filterFolders = function (folders, query) {
-    query = query
-        // remove excess * and %
-        .replace(/\*\*+/g, '*')
-        .replace(/%%+/g, '%')
-        // escape special characters
-        .replace(/[\\^$+?!.():=[\]{}|,-]/g, '\\$&')
-        // setup *
-        .replace(/[*]/g, '.*')
-        // setup %
-        .replace(/[%]/g, '[^/]*');
-
-    let regex;
-    try {
-        regex = new RegExp('^' + query + '$', '');
-    } catch (err) {
-        return [];
-    }
-
-    return folders.filter(folder => !!regex.test(folder.path));
+    let matches = compileListPattern(query);
+    return folders.filter(folder => matches(folder.path));
 };
 
+// Binary search for the first entry of a sorted list that is not smaller than the value
+function findFirstIndex(list, value) {
+    let low = 0;
+    let high = list.length;
+    while (low < high) {
+        const middle = Math.floor((low + high) / 2);
+        if (list[middle] < value) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    return low;
+}
+
+/**
+ * Returns the sequence number of a message
+ *
+ * @param {Array} uidList UIDs of the messages in the mailbox, unique and in ascending order
+ * @param {Number} uid UID to look for
+ * @returns {Number} Sequence number, or 0 if there is no such message
+ */
+module.exports.getSequenceNumber = function (uidList, uid) {
+    const index = findFirstIndex(uidList, uid);
+    return uidList[index] === uid ? index + 1 : 0;
+};
+
+/**
+ * Resolves a sequence set to UIDs
+ *
+ * @param {Array} uidList UIDs of the messages in the mailbox, unique and in ascending order
+ * @param {String} range Sequence set, eg "1,2,3:7"
+ * @param {Boolean} isUid If true then the set holds UIDs, otherwise sequence numbers
+ * @returns {Array} UIDs in the set, in ascending order
+ */
 module.exports.getMessageRange = function (uidList, range, isUid) {
     if (!range || uidList.length === 0) {
         return [];
@@ -398,14 +415,8 @@ module.exports.getMessageRange = function (uidList, range, isUid) {
     const rangeParts = range.split(',');
     const totalMessages = uidList.length;
 
-    let maxUid = 0;
-    for (let i = 0; i < uidList.length; i++) {
-        if (uidList[i] > maxUid) {
-            maxUid = uidList[i];
-        }
-    }
-
-    const maxValue = isUid ? maxUid : totalMessages;
+    // the list is sorted, so nothing here walks all of it. A single SEARCH may hold thousands of sets
+    const maxValue = isUid ? uidList[totalMessages - 1] : totalMessages;
 
     const parsedRanges = [];
     for (let i = 0; i < rangeParts.length; i++) {
@@ -454,28 +465,12 @@ module.exports.getMessageRange = function (uidList, range, isUid) {
         return result;
     }
 
-    // two pointer approach
     const result = [];
-    let rangeIndex = 0;
-    let currentRange = mergedRanges[0];
-
-    for (let i = 0; i < uidList.length; i++) {
-        const uid = uidList[i];
-
-        // move to next range if current UID is past current range
-        while (currentRange && uid > currentRange[1]) {
-            rangeIndex++;
-            currentRange = mergedRanges[rangeIndex];
-        }
-
-        if (!currentRange) break;
-
-        // check if UID is in current range
-        if (uid >= currentRange[0] && uid <= currentRange[1]) {
-            result.push(uid);
+    for (const [min, max] of mergedRanges) {
+        for (let i = findFirstIndex(uidList, min); i < totalMessages && uidList[i] <= max; i++) {
+            result.push(uidList[i]);
         }
     }
-
     return result;
 };
 
@@ -490,21 +485,15 @@ module.exports.packMessageRange = function (uidList) {
 
     uidList.sort((a, b) => a - b);
 
-    let last = uidList[uidList.length - 1];
-    let result = [[last]];
-    for (let i = uidList.length - 2; i >= 0; i--) {
-        if (uidList[i] === uidList[i + 1] - 1) {
-            result[0].unshift(uidList[i]);
-            continue;
+    let result = [];
+    let first = uidList[0];
+    uidList.forEach((uid, i) => {
+        if (uidList[i + 1] === uid + 1) {
+            // the range goes on
+            return;
         }
-        result.unshift([uidList[i]]);
-    }
-
-    result = result.map(item => {
-        if (item.length === 1) {
-            return item[0];
-        }
-        return item.shift() + ':' + item.pop();
+        result.push(first === uid ? uid : first + ':' + uid);
+        first = uidList[i + 1];
     });
 
     return result.join(',');
@@ -717,11 +706,7 @@ module.exports.getQueryResponse = function (query, message, options) {
                                     if (!Buffer.isBuffer(val) && val.buffer) {
                                         val = val.buffer;
                                     }
-                                    try {
-                                        addr[3] = punycode.toASCII(val.toString());
-                                    } catch (E) {
-                                        addr[3] = val.toString();
-                                    }
+                                    addr[3] = domainToASCII(val.toString());
                                 }
                             });
                         }

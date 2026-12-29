@@ -59,20 +59,24 @@ describe('MCP token CLI', () => {
         let dependencies = { connect: async () => handler, print: value => output.push(value) };
 
         await buildParser(['create', 'alice@example.com', '--description', 'Codex', '--expires', '2027-01-01T00:00:00Z'], dependencies).parseAsync();
+        await buildParser(['create', 'alice@example.com', '--description', 'Writer', '--role', 'mailbox-assistant'], dependencies).parseAsync();
         await buildParser(['list', 'alice'], dependencies).parseAsync();
         await buildParser(['revoke', userId, tokenId], dependencies).parseAsync();
 
         expect(calls).to.deep.equal([
             ['resolveUser', 'alice@example.com'],
-            ['create', userId, { description: 'Codex', expires: '2027-01-01T00:00:00Z' }],
+            ['create', userId, { description: 'Codex', expires: '2027-01-01T00:00:00Z', role: 'mcp:read' }],
+            ['resolveUser', 'alice@example.com'],
+            ['create', userId, { description: 'Writer', expires: undefined, role: 'mailbox-assistant' }],
             ['resolveUser', 'alice'],
             ['list', userId],
             ['resolveUser', userId],
             ['revoke', userId, tokenId]
         ]);
-        expect(output).to.have.length(3);
+        expect(output).to.have.length(4);
         expect(output[0]).to.include({ user: userId, id: tokenId });
-        expect(output[1]).to.deep.equal({ user: userId, results: [{ id: tokenId }] });
-        expect(output[2]).to.deep.equal({ success: true, user: userId, id: tokenId });
+        expect(output[1]).to.include({ user: userId, id: tokenId });
+        expect(output[2]).to.deep.equal({ user: userId, results: [{ id: tokenId }] });
+        expect(output[3]).to.deep.equal({ success: true, user: userId, id: tokenId });
     });
 });

@@ -217,4 +217,17 @@ describe('getMaildata', function () {
         // the attached message is stored as one body, its attachment as well
         expect(data.attachments.map(a => a.contentType)).to.deep.equal(['message/rfc822', 'application/zip']);
     });
+
+    it('drops trailing whitespace from the lines of generated html and keeps the rest', function () {
+        let { data } = maildata(['Content-Type: text/plain', '', 'a  b  ', '  c ', '   ', ' d', '']);
+        expect(data.html.join('')).to.equal('<p>a  b<br/>  c</p><p> d</p>');
+    });
+
+    it('handles a long whitespace run in a text body', function () {
+        this.timeout(5000); // eslint-disable-line no-invalid-this
+        // base64 gets a line of any length through SMTP
+        let text = 'a' + ' '.repeat(500 * 1000) + 'b';
+        let { data } = maildata(['Content-Type: text/plain', 'Content-Transfer-Encoding: base64', '', Buffer.from(text).toString('base64'), '']);
+        expect(data.html.join('') === `<p>${text}</p>`).to.be.true;
+    });
 });

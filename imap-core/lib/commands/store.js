@@ -159,7 +159,7 @@ module.exports = {
                 if (modified && modified.length) {
                     logdata._modified = modified.length;
                     modified = modified
-                        .map(uid => this.selected.uidList.indexOf(uid) + 1)
+                        .map(uid => imapTools.getSequenceNumber(this.selected.uidList, uid))
                         .filter(
                             seq =>
                                 // ensure that deleted items (eg seq=0) do not end up in the list

@@ -36,6 +36,7 @@ module.exports = function (grunt) {
         'imap-core/test/imap-line-limit-test.js',
         'imap-core/test/imap-parser-test.js',
         'imap-core/test/imap-stream-test.js',
+        'imap-core/test/list-pattern-test.js',
         'imap-core/test/onconnect-test.js',
         'imap-core/test/parse-date-test.js',
         'imap-core/test/parse-mime-tree-test.js',
@@ -43,6 +44,7 @@ module.exports = function (grunt) {
         'imap-core/test/proxy-socket-error-test.js',
         'imap-core/test/search-test.js',
         'imap-core/test/tools-test.js',
+        'imap-core/test/unfold-header-test.js',
         'imap-core/test/xapplepushservice-command-test.js',
         'imap-core/test/socket-timeout-test.js'
     ];
@@ -60,6 +62,7 @@ module.exports = function (grunt) {
         'test/label-delete-task-test.js',
         'test/list-headers-test.js',
         'test/maildropper-test.js',
+        'test/message-handler-text-test.js',
         'test/message-handler-update-test.js',
         'test/message-search-label-test.js',
         'test/message-search-timeout-test.js',

@@ -1,6 +1,7 @@
 'use strict';
 
 const addressparser = require('nodemailer/lib/addressparser');
+const unfoldHeader = require('../unfold-header');
 
 // Format version of the trees this parser writes. Trees without a version are the layout written before
 // 2026-10 (v1); indexer/tree-walker.js keeps rendering those the way they were stored.
@@ -427,7 +428,7 @@ class MIMEParser {
                     node.parsedHeader[key] = [node.parsedHeader[key], value];
                 }
             } else {
-                node.parsedHeader[key] = value.replace(/\s*\r?\n\s*/g, ' ');
+                node.parsedHeader[key] = unfoldHeader(value);
             }
         }
 
@@ -491,8 +492,10 @@ class MIMEParser {
             params: {}
         };
 
-        // RFC 2231 continuations and encoded values, by parameter name
-        let continuations = {};
+        // RFC 2231 continuations and encoded values, by parameter name and segment number. The sender
+        // picks the numbers, so these are Map keys: walking an array would visit every number up to
+        // the largest one
+        let continuations = new Map();
 
         splitStructuredValue(headerValue || '', ';').forEach((part, i) => {
             let key, value;
@@ -511,7 +514,9 @@ class MIMEParser {
                 // quotes the character after it (RFC 822 3.3)
                 value = value.slice(1, -1).replace(/\\([\s\S])/g, '$1');
             } else {
-                value = value.replace(/^['"\s]*|['"\s]*$/g, '');
+                // the group keeps the second pattern linear, without it a run of quotes in the middle of
+                // the value is retried from every character
+                value = value.replace(/^['"\s]+/, '').replace(/([^'"\s])['"\s]+$/, '$1');
             }
 
             // Do not touch headers that have strange looking keys, keep these
@@ -526,10 +531,10 @@ class MIMEParser {
             let match = key.match(/^([^*]+)\*(\d+)?\*?$/);
             if (match) {
                 let name = match[1];
-                if (!continuations[name]) {
-                    continuations[name] = [];
+                if (!continuations.has(name)) {
+                    continuations.set(name, new Map());
                 }
-                continuations[name][Number(match[2]) || 0] = { value, encoded: key.endsWith('*') };
+                continuations.get(name).set(Number(match[2]) || 0, { value, encoded: key.endsWith('*') });
             } else {
                 data.params[key] = value;
             }
@@ -537,12 +542,13 @@ class MIMEParser {
         });
 
         // convert extended mime word into a regular one
-        Object.keys(continuations).forEach(key => {
+        continuations.forEach((segments, key) => {
             let charset = 'utf-8';
             let value = '';
 
-            continuations[key].forEach(({ value: segment, encoded }, i) => {
-                if (!i && encoded) {
+            let ordered = Array.from(segments).sort((a, b) => a[0] - b[0]);
+            ordered.forEach(([nr, { value: segment, encoded }]) => {
+                if (!nr && encoded) {
                     let parts = segment.split("'"); // eslint-disable-line quotes
                     charset = parts.shift();
                     parts.shift(); // lang argument, ignored

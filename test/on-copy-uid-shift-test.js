@@ -649,4 +649,19 @@ describe('on-copy UID arrays', function () {
         expect(info.sourceUid).to.deep.equal([10]);
         expect(info.destinationUid).to.have.lengthOf(1);
     });
+
+    it('reports the UIDs of all copied messages in copying order', async function () {
+        let uids = [10, 20, 35];
+        let { server, messageHandler } = setupCopyEnv({
+            sourceMessages: uids.map(uid => ({ _id: new ObjectId(), mailbox: sourceMailboxId, uid, size: 100, flags: [], mimeTree: { header: [] } })),
+            insertOneImpl: () => Promise.resolve({ acknowledged: true })
+        });
+
+        let { status, info } = await runCopy(server, messageHandler, uids);
+
+        expect(status).to.be.true;
+        // appended, as prepending to the lists takes quadratic time in a large folder
+        expect(info.sourceUid).to.deep.equal(uids);
+        expect(info.destinationUid).to.deep.equal([1, 2, 3]);
+    });
 });
