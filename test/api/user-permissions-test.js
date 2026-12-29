@@ -403,11 +403,12 @@ describe('API user role and permission policies', function () {
     it('reports a failed role lookup as a server error and keeps the token usable', async () => {
         const handler = new McpTokenHandler({ users: db.users, redis: db.redis });
         const mcpToken = await handler.create(user, { description: 'role lookup failure test' });
-        const apiToken = await makeToken('user', user);
         const calls = [
-            () => request('GET', '/users/me', apiToken.accessToken),
+            () => request('GET', '/users/me', ownToken.accessToken),
             () => app.inject({ method: 'GET', url: `/users/${user}/labels`, headers: { authorization: `Bearer ${mcpToken.token}` } })
         ];
+        // a pending version bypasses the cached snapshots, so the requests reach the database
+        await db.redis.hset('wd:role-versions', 'user', 'pending', 'mcp:read', 'pending');
         const collection = db.users.collection;
         db.users.collection = function (name, ...args) {
             if (name === 'roles') {
@@ -428,6 +429,7 @@ describe('API user role and permission policies', function () {
             }
         } finally {
             db.users.collection = collection;
+            await db.redis.hdel('wd:role-versions', 'user', 'mcp:read');
         }
 
         for (const call of calls) {

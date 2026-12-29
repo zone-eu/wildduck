@@ -438,7 +438,7 @@ function createApp(options = {}) {
         if (config.api.accessToken) {
             tokenRequired = true;
             if (config.api.accessToken === accessToken) {
-                request.role = await roles.forUser('root', {}, db.users, 'root');
+                request.role = await roles.forUser('root');
                 request.user = 'root';
                 return;
             }
@@ -663,7 +663,7 @@ function createApp(options = {}) {
 
                     try {
                         request.userData = userData;
-                        request.role = await roles.forUser(tokenData.role, userData, db.users, tokenHash);
+                        request.role = await roles.forUser(tokenData.role, userData);
                     } catch (err) {
                         if (err.responseCode >= 500) {
                             // a failed lookup says nothing about the token, the client must not discard it
@@ -683,7 +683,7 @@ function createApp(options = {}) {
         }
 
         // allow all
-        request.role = await roles.forUser('root', {}, db.users, 'root');
+        request.role = await roles.forUser('root');
         request.user = 'root';
     });
 

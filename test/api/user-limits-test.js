@@ -9,6 +9,8 @@ const { buildApp } = require('./_inprocess');
 const { createRoleToken, deleteRoleToken } = require('./_helpers');
 const db = require('../../lib/db');
 const consts = require('../../lib/consts');
+const tools = require('../../lib/tools');
+const { ensureLabels } = require('../../lib/label-handler');
 const { USER_LIMIT_FIELDS } = require('../../lib/user-limits');
 
 const call = async (app, method, url, payload, token) => {
@@ -70,6 +72,49 @@ describe('Per-user limits API', function () {
         }
         expect(result.limits.maxMailboxes.used).to.be.greaterThan(0);
         expect(result.limits.maxLabels.used).to.equal(0);
+    });
+
+    it('keeps cached usage counts in step with created and deleted resources', async () => {
+        const getUsed = async () => {
+            const { limits } = await call(app, 'GET', `/users/${user}`);
+            return Object.fromEntries(['maxMailboxes', 'maxLabels', 'maxApplicationPasswords', 'maxMcpTokens', 'filters'].map(name => [name, limits[name].used]));
+        };
+        const initial = await getUsed();
+        const cachedKeys = await db.redis.exists(...tools.usageKeys(user));
+        expect(cachedKeys).to.equal(5);
+
+        const resources = {
+            mailboxes: { path: 'Usage' },
+            filters: { query: { from: 'usage' }, action: { seen: true } },
+            asps: { description: 'Usage', scopes: ['imap'] },
+            'mcp-tokens': { description: 'Usage' }
+        };
+        const created = [];
+        for (const [path, payload] of Object.entries(resources)) {
+            created.push(`/users/${user}/${path}/${(await call(app, 'POST', `/users/${user}/${path}`, payload)).id}`);
+        }
+        expect(await getUsed()).to.deep.equal({
+            maxMailboxes: initial.maxMailboxes + 1,
+            maxLabels: initial.maxLabels,
+            maxApplicationPasswords: initial.maxApplicationPasswords + 1,
+            maxMcpTokens: initial.maxMcpTokens + 1,
+            filters: initial.filters + 1
+        });
+
+        for (const url of created) {
+            await call(app, 'DELETE', url);
+        }
+        expect(await getUsed()).to.deep.equal(initial);
+
+        const label = { user: new ObjectId(user), name: 'Usage' };
+        await ensureLabels(db.database, label.user, [label.name], { users: db.users, redis: db.redis });
+        expect((await getUsed()).maxLabels).to.equal(initial.maxLabels + 1);
+        // an existing label is not counted twice
+        await ensureLabels(db.database, label.user, [label.name], { users: db.users, redis: db.redis });
+        expect((await getUsed()).maxLabels).to.equal(initial.maxLabels + 1);
+        await db.database.collection('labels').deleteOne(label);
+        await tools.updateUsage(db.redis, label.user);
+        expect(await getUsed()).to.deep.equal(initial);
     });
 
     it('does not allow an account to change its own allowances', async () => {
