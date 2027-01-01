@@ -270,6 +270,27 @@ const cors = corsMiddleware({
     allowCredentialsAllOrigins: true
 });
 
+// Route lookup failures bypass the normal access logger. Record the TCP peer without query strings or request bodies.
+server.pre((req, res, next) => {
+    const { remoteAddress, remotePort } = req.socket;
+    res.once('finish', () => {
+        if (res.statusCode === 400 || res.statusCode === 404) {
+            const path = req.url.startsWith('/') ? req.url.split('?', 1)[0].slice(0, 512) : '-';
+            log.warn(
+                'API',
+                'HTTP %s remote=%s:%s host=%s method=%s path=%s',
+                res.statusCode,
+                remoteAddress,
+                remotePort,
+                JSON.stringify((req.headers.host || '').slice(0, 255)),
+                req.method,
+                JSON.stringify(path)
+            );
+        }
+    });
+    return next();
+});
+
 server.pre(cors.preflight);
 server.use(cors.actual);
 
